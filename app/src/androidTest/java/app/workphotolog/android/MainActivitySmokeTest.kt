@@ -29,6 +29,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import java.io.File
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -119,6 +120,11 @@ class MainActivitySmokeTest {
         compose.onNodeWithTag("templateClean").performScrollTo().performClick()
         compose.onNodeWithTag("applyTemplate").performClick()
         waitForShutter()
+        compose.onNodeWithTag("photoAspectRatio").performClick()
+        compose.onNodeWithTag("photoRatioSQUARE").performClick()
+        waitForShutter()
+        val frame = compose.onNodeWithTag("captureFrame").fetchSemanticsNode().boundsInRoot
+        assertEquals(1f, frame.width / frame.height, 0.02f)
         compose.onNodeWithTag("shutter").performClick()
         waitForText("Clean photo saved to Gallery", 25_000)
         val preview = hasContentDescription("Clean photo preview")
@@ -157,7 +163,10 @@ class MainActivitySmokeTest {
             assertNull(ExifInterface(jpeg).latLong)
             val bitmap = decodeJpeg(jpeg, 320)
             try {
-                assertTrue(bitmap.width > 0 && bitmap.height > 0)
+                val previewRatio = frame.width / frame.height
+                val photoRatio = bitmap.width.toFloat() / bitmap.height
+                assertTrue("Photo ratio $photoRatio should match preview ratio $previewRatio",
+                    abs(previewRatio - photoRatio) < 0.02f)
             } finally {
                 bitmap.recycle()
             }

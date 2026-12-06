@@ -199,6 +199,7 @@ class StampCopyTest {
         try {
             val online = render(fix, street)
             val offline = render(fix, regional)
+            assertEquals(online.getValue(StampGroup.MAP).bottom, offline.getValue(StampGroup.MAP).bottom, 0.01f)
             val withoutLocation = render(null, null)
             for (group in listOf(StampGroup.TITLE, StampGroup.CLOCK, StampGroup.EMPLOYEE, StampGroup.NOTE)) {
                 assertEquals(online.getValue(group), offline.getValue(group))

@@ -17,14 +17,18 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.outlined.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -57,9 +61,32 @@ internal fun StampPlacementControls(
     placement: StampPreviewGeometry,
     onSelect: (StampGroup) -> Unit,
     onChange: (StampTemplate) -> Unit,
+    useLayerMenu: Boolean = false,
 ) {
     StudioHeading("Position on photo")
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (useLayerMenu) {
+        var expanded by rememberSaveable { mutableStateOf(false) }
+        Box {
+            OutlinedButton(
+                onClick = { expanded = true },
+                modifier = Modifier.fillMaxWidth().testTag("stampLayerPicker"),
+            ) {
+                Text("Layer: ${group.label}", Modifier.weight(1f))
+                Icon(Icons.Outlined.ExpandMore, contentDescription = null)
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                StampGroup.entries.filter { it in available }.forEach { layer ->
+                    DropdownMenuItem(
+                        text = { Text(layer.label) },
+                        onClick = { onSelect(layer); expanded = false },
+                        modifier = Modifier.testTag("stampDragGroup" + layer.name).semantics {
+                            stateDescription = if (layer == group) "Selected" else "Unselected"
+                        },
+                    )
+                }
+            }
+        }
+    } else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         StampGroup.entries.filter { it in available }.forEach { layer ->
             FilterChip(
                 selected = layer == group,
@@ -90,7 +117,7 @@ internal fun StampPlacementControls(
             onClick = { onChange(template.withOffset(group, template.defaultOffsetFor(group))) },
             enabled = offset != template.defaultOffsetFor(group),
             modifier = Modifier.weight(1f).testTag("stampResetPosition"),
-        ) { Text("Reset") }
+        ) { Text("Reset position") }
     }
 }
 

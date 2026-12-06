@@ -216,7 +216,9 @@ internal fun StampStudioEditor(
                     if (it) movingGroup = StampGroup.MAP
                 }
             }
-            StampPlacementControls(template, selectedGroup, movableGroups, placement, { movingGroup = it }, onChange)
+            StampPlacementControls(template, selectedGroup, movableGroups, placement, { movingGroup = it }, onChange,
+                useLayerMenu = section == StudioSection.LAYERS,
+            )
             if (section == StudioSection.LAYERS && selectedGroup !in listOf(StampGroup.WHOLE, StampGroup.DETAILS)) {
                 StampLayerInspector(template, selectedGroup, onChange)
                 when (selectedGroup) {
@@ -279,6 +281,13 @@ internal fun StampStudioEditor(
                 onSelect = { section = it },
             )
             HorizontalDivider()
+            if (section == StudioSection.LAYERS) {
+                Text(
+                    "Tap a layer on the preview to select it. Drag it or use the arrows to move it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             when (section) {
                 StudioSection.DETAILS -> StampDetailsEditor(template, preview, onChange)
                 StudioSection.LAYERS, StudioSection.STYLE -> {

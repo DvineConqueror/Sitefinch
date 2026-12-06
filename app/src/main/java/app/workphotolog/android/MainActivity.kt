@@ -11,6 +11,7 @@ import android.location.LocationManager
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Rational
 import android.view.OrientationEventListener
 import android.view.Surface
 import androidx.activity.ComponentActivity
@@ -25,6 +26,7 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCaseGroup
+import androidx.camera.core.ViewPort
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
@@ -34,9 +36,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -60,9 +64,12 @@ import androidx.compose.material.icons.outlined.LocationOff
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
@@ -97,6 +104,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -105,9 +113,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
@@ -288,6 +298,8 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
     var showAddress by rememberSaveable { mutableStateOf(false) }
     var showNote by rememberSaveable { mutableStateOf(false) }
     var studioImage by remember { mutableStateOf<Bitmap?>(null) }
+    var openStampEditor by rememberSaveable { mutableStateOf(false) }
+    var photoRatio by rememberSaveable { mutableStateOf(PhotoRatio.FULL) }
     var torchOn by remember { mutableStateOf(false) }
     val status = model.recordingStatus
     val mode = model.captureMode
@@ -463,33 +475,60 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
             }
         }
 
-        Box(
+        BoxWithConstraints(
             modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(20.dp))
                 .background(Color(0xff22281d))
                 .cameraPinchZoom(session?.camera, canZoom),
             contentAlignment = Alignment.Center,
         ) {
             if (cameraGranted && !bindFailed) {
-                CameraPreview(
-                    retry, mode, frontFacing, Modifier.fillMaxSize(),
-                    onBound = { session = it },
-                    onError = {
-                        session = null
-                        bindFailed = true
-                    },
-                    onRecordingError = {
-                        model.stopVideo()
-                        model.message("Couldn't draw the video stamp.")
-                    },
-                )
+                val ratio = photoRatio.landscapeRatio.takeIf { mode == CaptureMode.PHOTO }
+                val frame = if (ratio == null) Modifier.fillMaxSize()
+                    else Modifier.aspectRatio(if (maxWidth > maxHeight) ratio else 1f / ratio)
+                key(photoRatio.takeIf { mode == CaptureMode.PHOTO }) {
+                    CameraPreview(
+                        retry, mode, frontFacing, frame,
+                        onBound = { session = it },
+                        onError = {
+                            session = null
+                            bindFailed = true
+                        },
+                        onRecordingError = {
+                            model.stopVideo()
+                            model.message("Couldn't draw the video stamp.")
+                        },
+                    )
+                }
                 val bound = session
                 if (bound != null) {
                     if (project != null && model.stampTemplate.preset != null) {
                         LiveStamp(
                             project.name, template.copy(recordedAddress = previewAddress), model.nextCaptureNote,
                             previewFix, heading, previewMap,
-                            Modifier.matchParentSize(),
+                            frame,
                         )
+                        if (canConfigure) {
+                            MaterialSurface(
+                                onClick = {
+                                    studioImage = bound.view.stampBackdrop()
+                                    openStampEditor = true
+                                    showTemplates = true
+                                },
+                                modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+                                shape = CircleShape,
+                                color = Color(0xcc20271d),
+                                contentColor = Color.White,
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(Icons.Outlined.Tune, null, Modifier.size(18.dp))
+                                    Text("Edit stamp", style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
                     }
                     Row(
                         Modifier.align(Alignment.TopEnd).padding(8.dp),
@@ -540,6 +579,17 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                         enabled = canZoom,
                         modifier = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp),
                     )
+                    if (mode == CaptureMode.PHOTO) {
+                        PhotoRatioControl(
+                            photoRatio, canConfigure, Modifier.align(Alignment.CenterStart).padding(start = 8.dp),
+                        ) {
+                            if (photoRatio != it) {
+                                session = null
+                                torchOn = false
+                                photoRatio = it
+                            }
+                        }
+                    }
                     if (status != null) {
                         val seconds = status.elapsedSeconds
                         Text(
@@ -666,6 +716,7 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                         model.toggleVideoPause()
                     } else {
                         studioImage = session?.view?.stampBackdrop()
+                        openStampEditor = false
                         showTemplates = true
                     }
                 },
@@ -712,6 +763,7 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
     if (showTemplates) {
         StampTemplateSheet(
             model.stampTemplate,
+            startEditing = openStampEditor,
             onApply = {
                 model.applyStampTemplate(it)
                 showTemplates = false
@@ -821,6 +873,50 @@ private fun PreviewTool(icon: ImageVector, label: String, enabled: Boolean, onCl
     }
 }
 
+private enum class PhotoRatio(val label: String, val landscapeRatio: Float?) {
+    FOUR_THREE("4:3", 4f / 3f),
+    SQUARE("1:1", 1f),
+    WIDE("16:9", 16f / 9f),
+    FULL("Full", null),
+}
+
+@Composable
+private fun PhotoRatioControl(
+    ratio: PhotoRatio,
+    enabled: Boolean,
+    modifier: Modifier,
+    onSelect: (PhotoRatio) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier) {
+        MaterialSurface(
+            onClick = { expanded = true },
+            enabled = enabled,
+            shape = CircleShape,
+            color = Color(0xcc20271d),
+            contentColor = Color.White,
+            modifier = Modifier.testTag("photoAspectRatio").semantics {
+                contentDescription = "Photo aspect ratio, ${ratio.label}"
+            },
+        ) {
+            Text(ratio.label, Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                style = MaterialTheme.typography.labelLarge)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            PhotoRatio.entries.forEach { choice ->
+                DropdownMenuItem(
+                    text = { Text(choice.label) },
+                    modifier = Modifier.testTag("photoRatio" + choice.name).semantics { selected = choice == ratio },
+                    onClick = {
+                        expanded = false
+                        onSelect(choice)
+                    },
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun CameraControl(label: String, icon: @Composable () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -877,11 +973,16 @@ private fun CameraPreview(
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
     }
+    var previewSize by remember(view) { mutableStateOf(IntSize.Zero) }
     key(view) {
-        AndroidView(factory = { view }, modifier = modifier)
+        AndroidView(factory = { view }, modifier = modifier.onSizeChanged { previewSize = it }.testTag("captureFrame"))
     }
 
-    DisposableEffect(owner, view) {
+    val measured = previewSize.width > 0 && previewSize.height > 0
+    val photoViewportSize = previewSize.takeIf { mode == CaptureMode.PHOTO }
+    if (!measured) return
+    DisposableEffect(owner, view, photoViewportSize) {
+        val viewportSize = previewSize
         val future = ProcessCameraProvider.getInstance(context)
         val preview = Preview.Builder().build()
         val image = if (mode == CaptureMode.PHOTO) ImageCapture.Builder()
@@ -926,10 +1027,11 @@ private fun CameraPreview(
                     video?.updateRotation(rotation)
                     preview.setSurfaceProvider(view.surfaceProvider)
                     val group = UseCaseGroup.Builder().addUseCase(preview).addUseCase(capture)
-                    if (video != null) {
-                        group.addEffect(video.effect)
-                        view.viewPort?.let(group::setViewPort)
-                    }
+                    val viewport = ViewPort.Builder(Rational(viewportSize.width, viewportSize.height), rotation)
+                        .setScaleType(ViewPort.FILL_CENTER)
+                        .build()
+                    group.setViewPort(viewport)
+                    if (video != null) group.addEffect(video.effect)
                     val camera = cameraProvider.bindToLifecycle(owner, selector, group.build())
                     bound = BoundCamera(camera, image, video, hasBack && hasFront, view)
                     if (view.previewStreamState.value == PreviewView.StreamState.STREAMING) onBound(bound)

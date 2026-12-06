@@ -17,7 +17,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -140,9 +139,9 @@ class StampTemplateSheetTest {
         compose.onNodeWithTag("editTemplate").performClick()
         compose.onNodeWithTag("stampEditorLAYERS").performScrollTo().performClick()
         compose.onNodeWithTag("stampSeparateLayers").performScrollTo().performClick().assertIsOn()
-        val clockLayer = compose.onNodeWithTag("stampDragGroupCLOCK")
-        clockLayer.performSemanticsAction(SemanticsActions.OnClick)
-        clockLayer.assertIsSelected()
+        compose.onNodeWithTag("stampLayerPicker").performScrollTo().performClick()
+        compose.onNodeWithTag("stampDragGroupCLOCK").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Layer: Clock").assertIsDisplayed()
         compose.onNodeWithTag("stampLayerFontMONO").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithTag("stampLayerColorGOLD").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithTag("applyTemplate").performClick()

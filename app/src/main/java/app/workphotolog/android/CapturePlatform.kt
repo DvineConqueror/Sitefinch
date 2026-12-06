@@ -521,7 +521,9 @@ fun drawStamp(
     } else null
     val mapRect = if (map != null && mapSlot != null) {
         val scale = mapSize / maxOf(map.width, map.height)
-        RectF(mapSlot.left, mapSlot.top, mapSlot.left + map.width * scale, mapSlot.top + map.height * scale)
+        val tileHeight = map.height * scale
+        val tileTop = if (template.position.bottom) mapSlot.bottom - tileHeight else mapSlot.top
+        RectF(mapSlot.left, tileTop, mapSlot.left + map.width * scale, tileTop + tileHeight)
     } else null
     val stampRows = buildList {
         addStampRows(header, headerLeft, contentTop, gap)
@@ -542,7 +544,11 @@ fun drawStamp(
     mapSlot?.let { include(StampGroup.MAP, it, mapRect) }
     for (row in stampRows) {
         val bounds = row.bounds
-        include(row.line.group, RectF(bounds).apply { bottom = top + row.line.height },
+        val textClearance = font * 0.22f
+        include(row.line.group, RectF(bounds).apply {
+            bottom = top + row.line.height
+            inset(-textClearance, -textClearance)
+        },
             bounds.takeIf { row.line.visible })
     }
 

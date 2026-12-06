@@ -77,13 +77,14 @@ fun StampTemplateSheet(
     onSaveTemplate: (String, StampTemplate) -> Unit = { _, _ -> },
     onDeleteTemplate: (String) -> Unit = {},
     preview: StampPreview? = null,
+    startEditing: Boolean = false,
 ) {
     val appliedTemplate = rememberSaveable(saver = templateSaver) { template }
     val appliedKit = remember(appliedTemplate) {
         fieldKitTemplates.firstOrNull { it.template == appliedTemplate }
     }
     var draft by rememberSaveable(stateSaver = templateSaver) { mutableStateOf(appliedTemplate) }
-    var editing by rememberSaveable { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf(startEditing && appliedTemplate.preset != null) }
     var tab by rememberSaveable { mutableStateOf(if (appliedKit == null) TemplateTab.PRESETS else TemplateTab.FIELD_KITS) }
     var category by rememberSaveable { mutableStateOf(ExploreCategory.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
