@@ -14,7 +14,6 @@ import android.provider.Settings
 import android.util.Rational
 import android.view.OrientationEventListener
 import android.view.Surface
-import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -459,7 +458,6 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                 key(photoRatio.takeIf { mode == CaptureMode.PHOTO }) {
                     CameraPreview(
                         retry, mode, frontFacing, frame,
-                        visible = !showTemplates,
                         onBound = { session = it },
                         onError = {
                             session = null
@@ -945,7 +943,6 @@ private fun CameraPreview(
     mode: CaptureMode,
     frontFacing: Boolean,
     modifier: Modifier,
-    visible: Boolean,
     onBound: (BoundCamera?) -> Unit,
     onError: () -> Unit,
     onRecordingError: () -> Unit,
@@ -960,11 +957,7 @@ private fun CameraPreview(
     }
     var previewSize by remember(view) { mutableStateOf(IntSize.Zero) }
     key(view) {
-        AndroidView(
-            factory = { view },
-            modifier = modifier.onSizeChanged { previewSize = it }.testTag("captureFrame"),
-            update = { it.visibility = if (visible) View.VISIBLE else View.INVISIBLE },
-        )
+        AndroidView(factory = { view }, modifier = modifier.onSizeChanged { previewSize = it }.testTag("captureFrame"))
     }
 
     val measured = previewSize.width > 0 && previewSize.height > 0
