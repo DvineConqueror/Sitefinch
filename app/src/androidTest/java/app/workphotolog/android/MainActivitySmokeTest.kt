@@ -24,6 +24,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -219,6 +220,12 @@ class MainActivitySmokeTest {
                     context.contentResolver.delete(uri, null, null)
                 }
             }
+            compose.onNodeWithText("Photo saved").performTouchInput {
+                swipe(center, center + Offset(0f, 220f), durationMillis = 180)
+            }
+            val dismissPreview = hasContentDescription("Dismiss photo preview")
+            compose.waitUntil(5_000) { compose.onAllNodes(dismissPreview).fetchSemanticsNodes().isEmpty() }
+            waitForShutter()
         } finally {
             val dismissPreview = hasContentDescription("Dismiss photo preview")
             if (compose.onAllNodes(dismissPreview).fetchSemanticsNodes().isNotEmpty()) {

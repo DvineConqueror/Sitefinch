@@ -7,32 +7,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowDownward
-import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.KeyboardArrowLeft
-import androidx.compose.material.icons.outlined.KeyboardArrowRight
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,17 +48,17 @@ internal fun StampPlacementControls(
     if (useLayerMenu) {
         var expanded by rememberSaveable { mutableStateOf(false) }
         Box {
-            OutlinedButton(
+            FinchOutlineButton(
                 onClick = { expanded = true },
                 modifier = Modifier.fillMaxWidth().testTag("stampLayerPicker"),
             ) {
-                Text("Layer: ${group.label}", Modifier.weight(1f))
-                Icon(Icons.Outlined.ExpandMore, contentDescription = null)
+                FinchText("Layer: ${group.label}", Modifier.weight(1f))
+                FinchIcon(R.drawable.lucide_chevron_down, contentDescription = null)
             }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            FinchMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 StampGroup.entries.filter { it in available }.forEach { layer ->
-                    DropdownMenuItem(
-                        text = { Text(layer.label) },
+                    FinchMenuItem(
+                        text = { FinchText(layer.label) },
                         onClick = { onSelect(layer); expanded = false },
                         modifier = Modifier.testTag("stampDragGroup" + layer.name).semantics {
                             stateDescription = if (layer == group) "Selected" else "Unselected"
@@ -88,10 +69,10 @@ internal fun StampPlacementControls(
         }
     } else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         StampGroup.entries.filter { it in available }.forEach { layer ->
-            FilterChip(
+            FinchChip(
                 selected = layer == group,
                 onClick = { onSelect(layer) },
-                label = { Text(layer.label) },
+                label = { FinchText(layer.label) },
                 modifier = Modifier.testTag("stampDragGroup" + layer.name),
             )
         }
@@ -101,23 +82,23 @@ internal fun StampPlacementControls(
         placement.nudge(group, x, y)?.let { onChange(template.withOffset(group, it)) }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = { shift(-PLACEMENT_STEP, 0f) }, modifier = Modifier.testTag("stampMoveLeft")) {
-            Icon(Icons.Outlined.KeyboardArrowLeft, contentDescription = "Move left")
+        FinchIconButton(onClick = { shift(-PLACEMENT_STEP, 0f) }, modifier = Modifier.testTag("stampMoveLeft")) {
+            FinchIcon(R.drawable.lucide_chevron_left, contentDescription = "Move left")
         }
-        IconButton(onClick = { shift(0f, -PLACEMENT_STEP) }, modifier = Modifier.testTag("stampMoveUp")) {
-            Icon(Icons.Outlined.ArrowUpward, contentDescription = "Move up")
+        FinchIconButton(onClick = { shift(0f, -PLACEMENT_STEP) }, modifier = Modifier.testTag("stampMoveUp")) {
+            FinchIcon(R.drawable.lucide_arrow_up, contentDescription = "Move up")
         }
-        IconButton(onClick = { shift(0f, PLACEMENT_STEP) }, modifier = Modifier.testTag("stampMoveDown")) {
-            Icon(Icons.Outlined.ArrowDownward, contentDescription = "Move down")
+        FinchIconButton(onClick = { shift(0f, PLACEMENT_STEP) }, modifier = Modifier.testTag("stampMoveDown")) {
+            FinchIcon(R.drawable.lucide_arrow_down, contentDescription = "Move down")
         }
-        IconButton(onClick = { shift(PLACEMENT_STEP, 0f) }, modifier = Modifier.testTag("stampMoveRight")) {
-            Icon(Icons.Outlined.KeyboardArrowRight, contentDescription = "Move right")
+        FinchIconButton(onClick = { shift(PLACEMENT_STEP, 0f) }, modifier = Modifier.testTag("stampMoveRight")) {
+            FinchIcon(R.drawable.lucide_chevron_right, contentDescription = "Move right")
         }
-        TextButton(
+        FinchTextButton(
             onClick = { onChange(template.withOffset(group, template.defaultOffsetFor(group))) },
             enabled = offset != template.defaultOffsetFor(group),
             modifier = Modifier.weight(1f).testTag("stampResetPosition"),
-        ) { Text("Reset position") }
+        ) { FinchText("Reset position") }
     }
 }
 
@@ -132,7 +113,7 @@ internal fun StampAppearanceEditor(
 ) {
     var pickingRole by rememberSaveable { mutableStateOf<PaletteRole?>(null) }
 
-    HorizontalDivider()
+    FinchRule()
     StudioHeading("Layout")
     ChoiceChips(StampLayout.entries, template.layout, StampLayout::label, { "stampLayout" + it.name }) {
         onChange(template.copy(layout = it))
@@ -148,7 +129,7 @@ internal fun StampAppearanceEditor(
         onChange(template.copy(position = it))
     }
 
-    HorizontalDivider()
+    FinchRule()
     StudioHeading("Backdrop")
     ChoiceChips(StampBackground.entries, template.background, StampBackground::label, { "stampBackground" + it.name }) {
         onChange(template.copy(background = it))
@@ -167,7 +148,7 @@ internal fun StampAppearanceEditor(
         StampColorAction(PaletteRole.BACKDROP, template) { pickingRole = PaletteRole.BACKDROP }
     }
 
-    HorizontalDivider()
+    FinchRule()
     StudioHeading("Typography")
     ChoiceChips(StampTypography.entries, template.typography, StampTypography::label, { "stampTypography" + it.name }) {
         onChange(template.copy(typography = it))
@@ -182,7 +163,7 @@ internal fun StampAppearanceEditor(
         }
     }
 
-    HorizontalDivider()
+    FinchRule()
     val customAccent = template.accentColorArgb
     val customText = template.textColorArgb
     StudioHeading("Accent color")
@@ -199,9 +180,9 @@ internal fun StampAppearanceEditor(
     ) { onChange(template.copy(textColor = it, textColorArgb = null)) }
     StampColorAction(PaletteRole.TEXT, template) { pickingRole = PaletteRole.TEXT }
 
-    HorizontalDivider()
+    FinchRule()
     StampToggle("Show logo", template.showLogo, "stampStyleShowLogo") { onChange(template.copy(showLogo = it)) }
-    TextButton(onClick = onEditLogo, modifier = Modifier.testTag("stampStyleEditLogo")) { Text("Customize logo") }
+    FinchTextButton(onClick = onEditLogo, modifier = Modifier.testTag("stampStyleEditLogo")) { FinchText("Customize logo") }
 
     pickingRole?.let { role ->
         StampColorDialog(
@@ -228,10 +209,10 @@ internal fun StampPercentSlider(
     val percent = (value * 100).roundToInt().toString() + "%"
     Column {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Text(percent, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FinchText(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            FinchText(percent, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Slider(
+        FinchSlider(
             value = value,
             onValueChange = onChange,
             valueRange = range,
@@ -262,9 +243,9 @@ private enum class PaletteRole(val label: String) {
 @Composable
 private fun StampColorAction(role: PaletteRole, template: StampTemplate, onClick: () -> Unit) {
     val color = role.current(template)
-    TextButton(onClick = onClick, modifier = Modifier.testTag("stampPickColor" + role.name)) {
+    FinchTextButton(onClick = onClick, modifier = Modifier.testTag("stampPickColor" + role.name)) {
         PaletteSwatch(color)
-        Text(role.label + " color · " + color.hex(), Modifier.padding(start = 8.dp))
+        FinchText(role.label + " color · " + color.hex(), Modifier.padding(start = 8.dp))
     }
 }
 
@@ -281,12 +262,12 @@ private fun StampColorDialog(
     val logoColors by produceState(emptyList<Int>(), logo) {
         value = withContext(Dispatchers.Default) { logo?.let(::sampleLogoColors).orEmpty() }
     }
-    AlertDialog(
+    FinchDialog(
         onDismissRequest = onDismiss,
-        title = { Text(role.label + " color") },
+        title = { FinchText(role.label + " color") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
+                FinchTextField(
                     value = hex,
                     onValueChange = { text ->
                         val raw = text.removePrefix("#")
@@ -294,7 +275,7 @@ private fun StampColorDialog(
                             hex = "#" + raw.uppercase(Locale.ROOT)
                         }
                     },
-                    label = { Text("Hex color") },
+                    label = "Hex color",
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("stampHexColor"),
@@ -309,13 +290,13 @@ private fun StampColorDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            FinchButton(
                 onClick = { selected?.let(onSelect) },
                 enabled = selected != null,
                 modifier = Modifier.testTag("stampUseColor"),
-            ) { Text("Use color") }
+            ) { FinchText("Use color") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { FinchTextButton(onClick = onDismiss) { FinchText("Cancel") } },
     )
 }
 

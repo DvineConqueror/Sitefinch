@@ -22,31 +22,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.IosShare
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryScrollableTabRow
-import androidx.compose.material3.Tab
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,12 +48,11 @@ private val templateSaver = Saver<StampTemplate, String>(
     restore = { StampTemplate.fromJson(it) },
 )
 
-private enum class TemplateTab(val label: String, val tag: String) {
+internal enum class TemplateTab(val label: String, val tag: String) {
     PRESETS("Presets", "presetStyles"), FIELD_KITS("Field kits", "fieldKitStyles"),
     EXPLORE("Explore", "exploreStyles"), SAVED("Saved", "savedStyles"),
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StampTemplateSheet(
     template: StampTemplate,
@@ -114,7 +89,6 @@ fun StampTemplateSheet(
     }
     var saving by rememberSaveable { mutableStateOf(false) }
     var removeName by rememberSaveable { mutableStateOf<String?>(null) }
-    var menuName by remember { mutableStateOf<String?>(null) }
     var exportName by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
     val requestClose = {
@@ -130,7 +104,42 @@ fun StampTemplateSheet(
         ),
     ) {
         MatchDialogSystemBars()
-        Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.BottomCenter) {
+        val inLibrary = !editing && tab == TemplateTab.SAVED
+        Box(
+            Modifier.fillMaxSize()
+                .then(if (inLibrary) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier)
+                .safeDrawingPadding(),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            if (inLibrary) {
+                SavedTemplateLibrary(
+                    library, activeName, draft, query,
+                    onQuery = { query = it.take(64) },
+                    onTab = {
+                        if (tab != it) query = ""
+                        tab = it
+                    },
+                    onSelect = { name, style ->
+                        activeName = name
+                        activePreset = null
+                        draft = style
+                    },
+                    onDelete = { removeName = it },
+                    onExport = if (libraryModel != null) ({ exportName = it }) else null,
+                    onCustomize = { editing = true },
+                    onApply = { onApply(draft) },
+                    onClose = requestClose,
+                ) {
+                    if (libraryModel != null) {
+                        TemplateTransferPanel(
+                            libraryModel, exportName,
+                            onExportNameHandled = { exportName = null },
+                            onImported = { query = "" },
+                        )
+                    }
+                }
+                return@Box
+            }
             Column(
                 Modifier.widthIn(max = 640.dp).fillMaxWidth()
                     .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
@@ -143,17 +152,17 @@ fun StampTemplateSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (editing) {
-                        IconButton(onClick = { editing = false }) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back to templates")
+                        FinchIconButton(onClick = { editing = false }) {
+                            FinchIcon(R.drawable.lucide_arrow_left, contentDescription = "Back to templates")
                         }
                     }
-                    Text(
+                    FinchText(
                         if (editing) "Customize stamp" else "Templates",
                         modifier = Modifier.weight(1f).semantics { heading() },
                         style = MaterialTheme.typography.headlineSmall,
                     )
-                    IconButton(onClick = requestClose) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Close templates")
+                    FinchIconButton(onClick = requestClose) {
+                        FinchIcon(R.drawable.lucide_x, contentDescription = "Close templates")
                     }
                 }
 
@@ -161,40 +170,29 @@ fun StampTemplateSheet(
                 if (editing) {
                     StampStudioEditor(draft, { draft = it }, body, preview)
                 } else {
-                    PrimaryScrollableTabRow(selectedTabIndex = tab.ordinal, edgePadding = 12.dp) {
-                        for (destination in TemplateTab.entries) {
-                            Tab(
-                                selected = tab == destination,
-                                onClick = {
-                                    if (tab != destination) query = ""
-                                    tab = destination
-                                },
-                                text = { Text(destination.label, maxLines = 1) },
-                                modifier = Modifier.testTag(destination.tag),
-                            )
-                        }
-                    }
+                    FinchTabs(
+                        items = TemplateTab.entries,
+                        active = tab,
+                        label = TemplateTab::label,
+                        modifierFor = { Modifier.testTag(it.tag) },
+                        onSelect = { destination ->
+                            if (tab != destination) query = ""
+                            tab = destination
+                        },
+                    )
                     Column(
                         modifier = body.testTag("templateCatalogScroll").verticalScroll(rememberScrollState()).fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        if (tab == TemplateTab.SAVED && libraryModel != null) {
-                            TemplateTransferPanel(
-                                libraryModel,
-                                exportName,
-                                onExportNameHandled = { exportName = null },
-                                onImported = { query = "" },
-                            )
-                        }
-                        if (tab != TemplateTab.SAVED || library.isNotEmpty()) OutlinedTextField(
+                        FinchTextField(
                             value = query,
                             onValueChange = { query = it.take(64) },
-                            label = { Text(if (tab == TemplateTab.SAVED) "Search saved templates" else "Search templates") },
-                            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                            label = "Search templates",
+                            leadingIcon = { FinchIcon(R.drawable.lucide_search, contentDescription = null) },
                             trailingIcon = if (query.isNotEmpty()) ({
-                                IconButton(onClick = { query = "" }) {
-                                    Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                                FinchIconButton(onClick = { query = "" }) {
+                                    FinchIcon(R.drawable.lucide_x, contentDescription = "Clear search")
                                 }
                             }) else null,
                             singleLine = true,
@@ -212,81 +210,30 @@ fun StampTemplateSheet(
                                 TemplateCategories(category) { category = it }
                             }
                         }
-                        if (tab == TemplateTab.SAVED) {
-                            val entries = library.entries.filter { it.key.contains(query.trim(), ignoreCase = true) }
-                                .sortedBy { it.key.lowercase() }
-                            if (entries.isEmpty()) {
-                                Text(
-                                    if (library.isEmpty()) "Save a style from Customize or import one from another device."
-                                    else "No saved templates match your search.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(vertical = 12.dp),
-                                )
-                            }
-                            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                for ((name, saved) in entries) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        TemplateCard(
-                                            name, saved, activeName == name, "savedStamp",
-                                            modifier = Modifier.weight(1f),
-                                        ) {
-                                            activeName = name
-                                            activePreset = null
-                                            draft = saved
-                                        }
-                                        Box {
-                                            IconButton(onClick = { menuName = name }) {
-                                                Icon(Icons.Outlined.MoreVert, contentDescription = "Options for $name")
-                                            }
-                                            DropdownMenu(expanded = menuName == name, onDismissRequest = { menuName = null }) {
-                                                if (libraryModel != null) DropdownMenuItem(
-                                                    text = { Text("Export template") },
-                                                    leadingIcon = { Icon(Icons.Outlined.IosShare, null) },
-                                                    onClick = {
-                                                        menuName = null
-                                                        exportName = name
-                                                    },
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text("Delete style") },
-                                                    leadingIcon = { Icon(Icons.Outlined.Delete, null) },
-                                                    onClick = {
-                                                        menuName = null
-                                                        removeName = name
-                                                    },
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
-                            val catalog = when (tab) {
-                                TemplateTab.EXPLORE -> exploreTemplates
-                                TemplateTab.FIELD_KITS -> fieldKitTemplates
-                                else -> starterTemplates
-                            }
-                            val options = catalog.filter { option ->
-                                val matchesCategory = tab == TemplateTab.PRESETS ||
-                                    category == ExploreCategory.ALL || option.category == category
-                                matchesCategory && option.matches(query)
-                            }
-                            if (options.isEmpty()) {
-                                Text("No styles match your search.", modifier = Modifier.padding(vertical = 12.dp))
-                            }
-                            TemplateGrid(options, draft, activePreset) { starter ->
-                                activeName = null
-                                if (activePreset != starter.tag) draft = starter.template
-                                activePreset = starter.tag
-                            }
+                        val catalog = when (tab) {
+                            TemplateTab.EXPLORE -> exploreTemplates
+                            TemplateTab.FIELD_KITS -> fieldKitTemplates
+                            else -> starterTemplates
+                        }
+                        val options = catalog.filter { option ->
+                            val matchesCategory = tab == TemplateTab.PRESETS ||
+                                category == ExploreCategory.ALL || option.category == category
+                            matchesCategory && option.matches(query)
+                        }
+                        if (options.isEmpty()) {
+                            FinchText("No styles match your search.", modifier = Modifier.padding(vertical = 12.dp))
+                        }
+                        TemplateGrid(options, draft, activePreset) { starter ->
+                            activeName = null
+                            if (activePreset != starter.tag) draft = starter.template
+                            activePreset = starter.tag
                         }
                     }
                 }
 
-                HorizontalDivider(Modifier.padding(top = 8.dp))
+                FinchRule(Modifier.padding(top = 8.dp))
                 if (!editing) {
-                    Text(
+                    FinchText(
                         activeName ?: draft.displayName ?: "Clean photo",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -303,39 +250,48 @@ fun StampTemplateSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (editing) {
-                        FilledTonalButton(
+                        FinchTonalButton(
                             onClick = { saving = true },
                             modifier = Modifier.weight(1f).testTag("saveTemplateStyle"),
-                        ) { Text("Save style") }
+                        ) { FinchText("Save style") }
                     } else {
-                        FilledTonalButton(
+                        FinchTonalButton(
                             onClick = { editing = true },
                             enabled = draft.preset != null,
                             modifier = Modifier.weight(1f).testTag("editTemplate"),
                         ) {
-                            Icon(Icons.Outlined.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("Customize", Modifier.padding(start = 6.dp))
+                            FinchIcon(R.drawable.lucide_sliders_horizontal, contentDescription = null, modifier = Modifier.size(18.dp))
+                            FinchText("Customize", Modifier.padding(start = 6.dp))
                         }
                     }
-                    Button(onClick = { onApply(draft) }, modifier = Modifier.weight(1f).testTag("applyTemplate")) {
-                        Text("Apply")
+                    FinchButton(onClick = { onApply(draft) }, modifier = Modifier.weight(1f).testTag("applyTemplate")) {
+                        FinchText("Apply")
                     }
                 }
             }
         }
     }
-    if (confirmDiscard) {
-        AlertDialog(
+    if (confirmDiscard && tab == TemplateTab.SAVED && !editing) {
+        LibraryPrompt(
+            title = "Discard stamp changes?",
+            onDismiss = { confirmDiscard = false },
+            confirm = { FinchDangerButton(onDismiss) { FinchText("Discard changes") } },
+            secondary = { LibraryAction("Keep editing", { confirmDiscard = false }, outlined = false) },
+        ) {
+            LibraryText("Your changes haven’t been applied.")
+        }
+    } else if (confirmDiscard) {
+        FinchDialog(
             onDismissRequest = { confirmDiscard = false },
-            title = { Text("Discard stamp changes?") },
-            text = { Text("Your changes haven’t been applied.") },
+            title = { FinchText("Discard stamp changes?") },
+            text = { FinchText("Your changes haven’t been applied.") },
             confirmButton = {
-                TextButton(onClick = onDismiss) {
-                    Text("Discard changes", color = MaterialTheme.colorScheme.error)
+                FinchDangerButton(onClick = onDismiss) {
+                    FinchText("Discard changes")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDiscard = false }) { Text("Keep editing") }
+                FinchTextButton(onClick = { confirmDiscard = false }) { FinchText("Keep editing") }
             },
         )
     }
@@ -347,29 +303,30 @@ fun StampTemplateSheet(
         }
     }
     removeName?.let { name ->
-        AlertDialog(
-            onDismissRequest = { removeName = null },
-            title = { Text("Delete this style?") },
-            text = { Text(name + " will be removed from Saved styles.") },
-            confirmButton = {
-                TextButton(onClick = {
+        LibraryPrompt(
+            title = "Delete this style?",
+            onDismiss = { removeName = null },
+            confirm = {
+                FinchDangerButton(onClick = {
                     onDeleteTemplate(name)
                     if (activeName == name) activeName = null
                     removeName = null
-                }) { Text("Delete style") }
+                }) { FinchText("Delete style") }
             },
-            dismissButton = { TextButton(onClick = { removeName = null }) { Text("Cancel") } },
-        )
+            secondary = { LibraryAction("Cancel", { removeName = null }, outlined = false) },
+        ) {
+            LibraryText("$name will be removed from Saved templates.")
+        }
     }
 }
 
 @Composable
 private fun TemplateCategories(category: ExploreCategory, onSelect: (ExploreCategory) -> Unit) {
     for (filter in ExploreCategory.entries) {
-        FilterChip(
+        FinchChip(
             selected = category == filter,
             onClick = { onSelect(filter) },
-            label = { Text(filter.label) },
+            label = { FinchText(filter.label) },
             modifier = Modifier.testTag("exploreCategory" + filter.name),
         )
     }
@@ -430,18 +387,18 @@ private fun TemplateCard(
             logo = logo, sampleSubject = sampleSubject,
         )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
+            FinchText(
                 name,
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.titleSmall,
                 color = if (selected) colors.onPrimaryContainer else colors.onSurface,
             )
             Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
-                if (selected) Icon(Icons.Outlined.Check, contentDescription = null, tint = colors.onPrimaryContainer)
+                if (selected) FinchIcon(R.drawable.lucide_check, contentDescription = null, tint = colors.onPrimaryContainer)
             }
         }
         if (description != null) {
-            Text(
+            FinchText(
                 description,
                 style = MaterialTheme.typography.bodySmall,
                 color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
@@ -459,24 +416,24 @@ private fun SaveStyleDialog(
 ) {
     var name by rememberSaveable { mutableStateOf(initialName) }
     val existing = names.firstOrNull { it.equals(name.trim(), ignoreCase = true) }
-    AlertDialog(
+    FinchDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Save style") },
+        title = { FinchText("Save style") },
         text = {
-            OutlinedTextField(
+            FinchTextField(
                 value = name,
                 onValueChange = { name = it.take(48).dropLastWhile(Char::isHighSurrogate) },
-                label = { Text("Style name") },
-                supportingText = if (existing != null) ({ Text("Replaces the saved style with this name.") }) else null,
+                label = "Style name",
+                supportingText = if (existing != null) ({ FinchText("Replaces the saved style with this name.") }) else null,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("styleName"),
             )
         },
         confirmButton = {
-            TextButton(onClick = { onSave(existing ?: name.trim()) }, enabled = name.isNotBlank()) {
-                Text(if (existing == null) "Save" else "Replace")
+            FinchButton(onClick = { onSave(existing ?: name.trim()) }, enabled = name.isNotBlank()) {
+                FinchText(if (existing == null) "Save" else "Replace")
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { FinchTextButton(onClick = onDismiss) { FinchText("Cancel") } },
     )
 }

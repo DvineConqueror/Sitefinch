@@ -8,10 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -71,33 +67,33 @@ internal fun CameraZoom(camera: Camera, enabled: Boolean, modifier: Modifier = M
     val current = zoom ?: return
     if (current.minZoomRatio >= current.maxZoomRatio) return
     val label = zoomLabel(current.zoomRatio)
-    TextButton(
+    FinchTextButton(
         onClick = { showPresets = true },
         enabled = enabled,
         modifier = modifier.background(Color(0xcc20271d), CircleShape).testTag("cameraZoom")
             .semantics { contentDescription = "Camera zoom, $label" },
         contentPadding = PaddingValues(horizontal = 12.dp),
-    ) { Text(label, color = Color.White) }
+    ) { FinchText(label, color = Color.White) }
 
     if (showPresets && enabled) {
-        AlertDialog(
+        FinchDialog(
             onDismissRequest = { showPresets = false },
-            title = { Text("Camera zoom") },
+            title = { FinchText("Camera zoom") },
             text = {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (ratio in cameraZoomPresets(current.minZoomRatio, current.maxZoomRatio)) {
-                        FilterChip(
+                        FinchChip(
                             selected = abs(current.zoomRatio - ratio) < 0.005f,
                             onClick = {
                                 camera.cameraControl.setZoomRatio(ratio)
                                 showPresets = false
                             },
-                            label = { Text(zoomLabel(ratio)) },
+                            label = { FinchText(zoomLabel(ratio)) },
                         )
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showPresets = false }) { Text("Done") } },
+            confirmButton = { FinchButton(onClick = { showPresets = false }) { FinchText("Done") } },
         )
     }
 }

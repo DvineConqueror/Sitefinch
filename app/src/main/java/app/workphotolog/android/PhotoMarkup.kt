@@ -20,19 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.NorthEast
-import androidx.compose.material.icons.outlined.BorderOuter
-import androidx.compose.material.icons.outlined.Draw
-import androidx.compose.material.icons.outlined.Title
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -165,13 +153,13 @@ internal fun PhotoMarkupEditor(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Mark up photo", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                FinchText("Mark up photo", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                FinchTextButton(onClick = onDismiss) { FinchText("Cancel") }
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 when (val result = preview) {
-                    MarkupPreview.Loading -> CircularProgressIndicator()
-                    MarkupPreview.Failed -> Text("Couldn't load this photo.")
+                    MarkupPreview.Loading -> FinchSpinner()
+                    MarkupPreview.Failed -> FinchText("Couldn't load this photo.")
                     is MarkupPreview.Ready -> {
                         val image = result.image
                         val ratio = image.width.toFloat() / image.height
@@ -204,7 +192,7 @@ internal fun PhotoMarkupEditor(
                     }
                 }
             }
-            Text(
+            FinchText(
                 when {
                     marks.size >= MAX_MARKS -> "Undo a mark to add another."
                     tool == MarkTool.TEXT -> "Tap the photo to place a label."
@@ -223,36 +211,36 @@ internal fun PhotoMarkupEditor(
                             .padding(vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Icon(
+                        FinchIcon(
                             when (option) {
-                                MarkTool.PEN -> Icons.Outlined.Draw
-                                MarkTool.BOX -> Icons.Outlined.BorderOuter
-                                MarkTool.ARROW -> Icons.Outlined.NorthEast
-                                MarkTool.TEXT -> Icons.Outlined.Title
+                                MarkTool.PEN -> R.drawable.lucide_pencil
+                                MarkTool.BOX -> R.drawable.lucide_square
+                                MarkTool.ARROW -> R.drawable.lucide_arrow_up_right
+                                MarkTool.TEXT -> R.drawable.lucide_type
                             }, null,
                         )
-                        Text(option.label, style = MaterialTheme.typography.labelMedium)
+                        FinchText(option.label, style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = { marks = marks.dropLast(1) }, enabled = marks.isNotEmpty()) { Text("Undo") }
-                Button(onClick = { onApply(marks) }, enabled = preview is MarkupPreview.Ready) { Text("Apply markup") }
+                FinchTextButton(onClick = { marks = marks.dropLast(1) }, enabled = marks.isNotEmpty()) { FinchText("Undo") }
+                FinchButton(onClick = { onApply(marks) }, enabled = preview is MarkupPreview.Ready) { FinchText("Apply markup") }
             }
         }
     }
     point?.let { position ->
-        AlertDialog(
+        FinchDialog(
             onDismissRequest = { point = null },
-            title = { Text("Photo label") },
-            text = { OutlinedTextField(text, { text = it.take(42) }, label = { Text("Text") }, singleLine = true) },
+            title = { FinchText("Photo label") },
+            text = { FinchTextField(text, { text = it.take(42) }, label = "Text", singleLine = true) },
             confirmButton = {
-                TextButton(onClick = {
+                FinchButton(onClick = {
                     marks = marks + PhotoMark(MarkTool.TEXT, listOf(position), text.trim())
                     point = null
-                }, enabled = text.isNotBlank()) { Text("Add label") }
+                }, enabled = text.isNotBlank()) { FinchText("Add label") }
             },
-            dismissButton = { TextButton(onClick = { point = null }) { Text("Cancel") } },
+            dismissButton = { FinchTextButton(onClick = { point = null }) { FinchText("Cancel") } },
         )
     }
 }

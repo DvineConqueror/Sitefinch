@@ -23,30 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Collections
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.PlayCircleOutline
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -89,42 +66,42 @@ fun ProjectsScreen(model: WorkPhotoModel, projects: List<Project>) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            FinchText(
                 if (model.draft != null) "Choose where to save" else "Choose a capture project",
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            FilledTonalButton(onClick = { creating = !creating }, enabled = !model.busy) {
-                if (!creating) Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(20.dp))
-                Text(if (creating) "Cancel" else "New project", Modifier.padding(start = if (creating) 0.dp else 6.dp))
+            FinchTonalButton(onClick = { creating = !creating }, enabled = !model.busy) {
+                if (!creating) FinchIcon(R.drawable.lucide_plus, contentDescription = null, modifier = Modifier.size(20.dp))
+                FinchText(if (creating) "Cancel" else "New project", Modifier.padding(start = if (creating) 0.dp else 6.dp))
             }
         }
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
             if (creating) item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 16.dp)) {
-                    OutlinedTextField(
+                    FinchTextField(
                         value = name,
                         onValueChange = { name = it.take(64) },
-                        label = { Text("Project name") },
+                        label = "Project name",
                         enabled = !model.busy,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("newProjectName"),
                     )
-                    Button(
+                    FinchButton(
                         onClick = { model.createProject(name.trim()) },
                         enabled = name.isNotBlank() && !model.busy,
-                    ) { Text("Create project") }
+                    ) { FinchText("Create project") }
                 }
             }
             if (projects.isEmpty()) item {
                 if (model.projectsFailed) {
                     Column(Modifier.padding(vertical = 12.dp)) {
-                        Text("Couldn't open local storage. Check that this device has free space.")
-                        TextButton(onClick = model::retryStorage) { Text("Retry storage") }
+                        FinchText("Couldn't open local storage. Check that this device has free space.")
+                        FinchTextButton(onClick = model::retryStorage) { FinchText("Retry storage") }
                     }
                 } else {
-                    Text(
+                    FinchText(
                         "Opening local storage",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium,
@@ -133,7 +110,7 @@ fun ProjectsScreen(model: WorkPhotoModel, projects: List<Project>) {
                 }
             }
             if (projects.isNotEmpty()) item {
-                Text(
+                FinchText(
                     if (projects.size == 1) "1 project on this device" else "${projects.size} projects on this device",
                     modifier = Modifier.padding(top = 16.dp, bottom = 8.dp).semantics { heading() },
                     style = MaterialTheme.typography.titleSmall,
@@ -141,25 +118,25 @@ fun ProjectsScreen(model: WorkPhotoModel, projects: List<Project>) {
                 )
             }
             items(projects, key = { it.id }) { project ->
-                HorizontalDivider()
-                ListItem(
-                    headlineContent = { Text(project.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                    supportingContent = if (project.id == selected) ({ Text("Selected for capture") }) else null,
+                FinchRule()
+                FinchListItem(
+                    headlineContent = { FinchText(project.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                    supportingContent = if (project.id == selected) ({ FinchText("Selected for capture") }) else null,
                     leadingContent = {
-                        Icon(
-                            if (project.id == selected) Icons.Outlined.Check else Icons.Outlined.FolderOpen,
+                        FinchIcon(
+                            if (project.id == selected) R.drawable.lucide_check else R.drawable.lucide_folder_open,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     },
                     trailingContent = if (model.draft == null) ({
-                        IconButton(onClick = { model.openAlbum(project) }, enabled = !model.busy) {
-                            Icon(Icons.Outlined.Collections, contentDescription = "Open ${project.name} album")
+                        FinchIconButton(onClick = { model.openAlbum(project) }, enabled = !model.busy) {
+                            FinchIcon(R.drawable.lucide_images, contentDescription = "Open ${project.name} album")
                         }
                     }) else null,
-                    colors = ListItemDefaults.colors(containerColor = if (project.id == selected) {
+                    containerColor = if (project.id == selected) {
                         MaterialTheme.colorScheme.surfaceContainerLow
-                    } else MaterialTheme.colorScheme.surface),
+                    } else MaterialTheme.colorScheme.surface,
                     modifier = Modifier.clickable(enabled = !model.busy) { model.selectProject(project) },
                 )
             }
@@ -204,41 +181,41 @@ fun ReviewScreen(model: WorkPhotoModel, draft: CaptureDraft, project: Project?) 
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Project", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(project?.name ?: "Choose a project", style = MaterialTheme.typography.titleMedium)
+                    FinchText("Project", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FinchText(project?.name ?: "Choose a project", style = MaterialTheme.typography.titleMedium)
                 }
-                TextButton(onClick = model::openProjects, enabled = !model.busy) { Text("Change") }
+                FinchTextButton(onClick = model::openProjects, enabled = !model.busy) { FinchText("Change") }
             }
-            Text("Device time · " + displayTime(draft.takenAtMillis, draft.utcOffsetMinutes), style = MaterialTheme.typography.bodyMedium)
-            Text(
+            FinchText("Device time · " + displayTime(draft.takenAtMillis, draft.utcOffsetMinutes), style = MaterialTheme.typography.bodyMedium)
+            FinchText(
                 draft.location?.let { displayLocation(it) } ?: "No location recorded",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            OutlinedTextField(
+            FinchTextField(
                 value = draft.note,
                 onValueChange = model::setDraftNote,
                 enabled = !model.busy,
-                label = { Text("Job note (optional)") },
+                label = "Job note (optional)",
                 minLines = 2,
                 maxLines = 4,
-                supportingText = { Text(draft.note.length.toString() + "/500 characters") },
+                supportingText = { FinchText(draft.note.length.toString() + "/500 characters") },
                 modifier = Modifier.fillMaxWidth(),
             )
-            HorizontalDivider()
+            FinchRule()
             if (draft.isVideo) {
-                Text(
+                FinchText(
                     configured.displayName?.let { "Recorded with $it stamp" } ?: "Clean clip",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
+                    FinchText(
                         configured.displayName ?: "Clean photo",
                         Modifier.weight(1f),
                         style = MaterialTheme.typography.titleSmall,
                     )
-                    TextButton(onClick = { editStamp = true }, enabled = !model.busy) { Text("Templates") }
+                    FinchTextButton(onClick = { editStamp = true }, enabled = !model.busy) { FinchText("Templates") }
                 }
                 ToggleRow(
                     "Preview job stamp",
@@ -251,12 +228,12 @@ fun ReviewScreen(model: WorkPhotoModel, draft: CaptureDraft, project: Project?) 
                 }
             }
         }
-        Button(
+        FinchButton(
             onClick = model::save,
             enabled = !model.busy && project != null,
             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("saveOriginal"),
         ) {
-            Text(when {
+            FinchText(when {
                 model.busy -> "Saving"
                 draft.isVideo -> "Save clip"
                 else -> "Save original"
@@ -314,16 +291,16 @@ fun AlbumScreen(model: WorkPhotoModel, project: Project) {
                 add("$photoCount " + if (photoCount == 1) "photo" else "photos")
                 if (clipCount > 0) add("$clipCount " + if (clipCount == 1) "clip" else "clips")
             }.joinToString(" · ")
-            Text(countLabel, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            FilledTonalButton(
+            FinchText(countLabel, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            FinchTonalButton(
                 onClick = {
                     includeLocation = false
                     showShare = true
                 },
                 enabled = photoCount > 0 && !model.busy,
             ) {
-                Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(20.dp))
-                Text(if (model.busy) "Preparing ZIP" else "Export ZIP", Modifier.padding(start = 6.dp))
+                FinchIcon(R.drawable.lucide_share_2, contentDescription = null, modifier = Modifier.size(20.dp))
+                FinchText(if (model.busy) "Preparing ZIP" else "Export ZIP", Modifier.padding(start = 6.dp))
             }
         }
         if (photos.isEmpty()) {
@@ -333,43 +310,43 @@ fun AlbumScreen(model: WorkPhotoModel, project: Project) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Icon(
-                        Icons.Outlined.Image, contentDescription = null,
+                    FinchIcon(
+                        R.drawable.lucide_image, contentDescription = null,
                         modifier = Modifier.size(42.dp), tint = MaterialTheme.colorScheme.primary,
                     )
                     if (loadingFailed) {
-                        Text("Couldn't open this album", style = MaterialTheme.typography.titleMedium)
-                        Button(onClick = {
+                        FinchText("Couldn't open this album", style = MaterialTheme.typography.titleMedium)
+                        FinchButton(onClick = {
                             loadingFailed = false
                             attempt++
-                        }) { Text("Retry album") }
+                        }) { FinchText("Retry album") }
                     } else if (loaded == null) {
-                        CircularProgressIndicator(Modifier.size(24.dp))
-                        Text("Opening album", style = MaterialTheme.typography.bodyMedium)
+                        FinchSpinner(Modifier.size(24.dp))
+                        FinchText("Opening album", style = MaterialTheme.typography.bodyMedium)
                     } else {
-                        Text("No captures in this project", style = MaterialTheme.typography.titleMedium)
-                        Text("Photos and clips appear here after you capture them.", style = MaterialTheme.typography.bodyMedium)
-                        Button(onClick = model::openCamera, enabled = !model.busy) { Text("Open camera") }
+                        FinchText("No captures in this project", style = MaterialTheme.typography.titleMedium)
+                        FinchText("Photos and clips appear here after you capture them.", style = MaterialTheme.typography.bodyMedium)
+                        FinchButton(onClick = model::openCamera, enabled = !model.busy) { FinchText("Open camera") }
                     }
                 }
             }
         } else {
             LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                 items(photos, key = { it.id }) { photo ->
-                    HorizontalDivider()
-                    ListItem(
+                    FinchRule()
+                    FinchListItem(
                         headlineContent = {
-                            Text(
+                            FinchText(
                                 photo.note.ifBlank { if (photo.isVideo) "Work clip" else "Work photo" },
                                 maxLines = 2, overflow = TextOverflow.Ellipsis,
                             )
                         },
-                        supportingContent = { Text(displayTime(photo.takenAtMillis, photo.utcOffsetMinutes)) },
+                        supportingContent = { FinchText(displayTime(photo.takenAtMillis, photo.utcOffsetMinutes)) },
                         leadingContent = {
                             MediaThumbnail(model.repository.originalFile(photo), photo.isVideo, Modifier.size(62.dp))
                         },
-                        trailingContent = { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null) },
-                        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
+                        trailingContent = { FinchIcon(R.drawable.lucide_chevron_right, null) },
+                        containerColor = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.clickable(enabled = !model.busy) { model.showPhoto(photo) },
                     )
                 }
@@ -377,13 +354,13 @@ fun AlbumScreen(model: WorkPhotoModel, project: Project) {
         }
     }
     if (showShare) {
-        AlertDialog(
+        FinchDialog(
             onDismissRequest = { showShare = false },
-            title = { Text("Export project ZIP") },
+            title = { FinchText("Export project ZIP") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Shares $photoCount original JPEGs with device times, job notes, photo IDs, and file hashes.")
-                    if (clipCount > 0) Text("Share videos individually from the album.")
+                    FinchText("Shares $photoCount original JPEGs with device times, job notes, photo IDs, and file hashes.")
+                    if (clipCount > 0) FinchText("Share videos individually from the album.")
                     if (photos.any { !it.isVideo && it.location != null }) {
                         ToggleRow(
                             "Include recorded locations", "Adds coordinates, accuracy, and fix age.",
@@ -393,12 +370,12 @@ fun AlbumScreen(model: WorkPhotoModel, project: Project) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                FinchButton(onClick = {
                     showShare = false
                     model.shareProject(project, includeLocation)
-                }) { Text("Share ZIP") }
+                }) { FinchText("Share ZIP") }
             },
-            dismissButton = { TextButton(onClick = { showShare = false }) { Text("Cancel") } },
+            dismissButton = { FinchTextButton(onClick = { showShare = false }) { FinchText("Cancel") } },
         )
     }
 }
@@ -438,69 +415,69 @@ fun PhotoDetailsScreen(model: WorkPhotoModel, photo: Photo, project: Project?) {
         val mediaSize = Modifier.fillMaxWidth().heightIn(max = 440.dp).aspectRatio(4f / 3f)
         if (photo.isVideo) {
             ClipPreview(file, mediaSize)
-            Text(recordedTemplate.displayName?.let { "Recorded with $it stamp" } ?: "Clean clip")
+            FinchText(recordedTemplate.displayName?.let { "Recorded with $it stamp" } ?: "Clean clip")
         } else {
             PhotoImage(
                 file, if (stamp != null || marks.isNotEmpty()) "Photo copy preview" else "Original work photo",
                 mediaSize, stamp, marks = marks,
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { editStamp = true }, enabled = !model.busy, modifier = Modifier.weight(1f)) {
-                    Text("Edit stamp")
+                FinchOutlineButton(onClick = { editStamp = true }, enabled = !model.busy, modifier = Modifier.weight(1f)) {
+                    FinchText("Edit stamp")
                 }
-                OutlinedButton(onClick = { editMarks = true }, enabled = !model.busy, modifier = Modifier.weight(1f)) {
-                    Text("Markup")
+                FinchOutlineButton(onClick = { editMarks = true }, enabled = !model.busy, modifier = Modifier.weight(1f)) {
+                    FinchText("Markup")
                 }
             }
         }
-        Text(projectName, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
-        Text("Device time · " + displayTime(photo.takenAtMillis, photo.utcOffsetMinutes))
-        photo.location?.let { Text(displayLocation(it), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        if (photo.note.isNotBlank()) Text(photo.note)
-        HorizontalDivider()
+        FinchText(projectName, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+        FinchText("Device time · " + displayTime(photo.takenAtMillis, photo.utcOffsetMinutes))
+        photo.location?.let { FinchText(displayLocation(it), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (photo.note.isNotBlank()) FinchText(photo.note)
+        FinchRule()
         ToggleRow(
             if (photo.isVideo) "Show clip ID" else "Show local photo code",
             if (stamp != null && template.showPhotoCode) "Also shows the code on the stamped copy." else null,
             showLocalCode, { showLocalCode = it },
         )
-        if (showLocalCode) Text(photo.id, style = MaterialTheme.typography.bodyMedium)
-        OutlinedButton(onClick = { model.checkIntegrity(photo) }, enabled = !model.busy) { Text("Check original file") }
+        if (showLocalCode) FinchText(photo.id, style = MaterialTheme.typography.bodyMedium)
+        FinchOutlineButton(onClick = { model.checkIntegrity(photo) }, enabled = !model.busy) { FinchText("Check original file") }
         model.integrityResult?.let { matches ->
-            Text(
+            FinchText(
                 if (matches) "Original matches its saved SHA-256 hash." else "This file differs from its saved SHA-256 hash.",
                 color = if (matches) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
             )
         }
 
-        HorizontalDivider()
-        Text(if (photo.isVideo) "Sharing" else "Share photo", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-        Button(onClick = { model.shareOriginal(photo) }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-            Text(if (photo.isVideo) "Share clip" else "Share original", Modifier.padding(start = 8.dp))
+        FinchRule()
+        FinchText(if (photo.isVideo) "Sharing" else "Share photo", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        FinchButton(onClick = { model.shareOriginal(photo) }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) {
+            FinchIcon(R.drawable.lucide_share_2, contentDescription = null, modifier = Modifier.size(18.dp))
+            FinchText(if (photo.isVideo) "Share clip" else "Share original", Modifier.padding(start = 8.dp))
         }
         if (!photo.isVideo) {
             if (model.photoInGallery) {
-                Text("Photo saved to Gallery", style = MaterialTheme.typography.bodyMedium)
+                FinchText("Photo saved to Gallery", style = MaterialTheme.typography.bodyMedium)
             } else {
-                OutlinedButton(
+                FinchOutlineButton(
                     onClick = { model.savePhotoToGallery(photo, projectName) },
                     enabled = !model.busy,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Save photo to Gallery") }
+                ) { FinchText("Save photo to Gallery") }
             }
             if (template.preset != null) ToggleRow("Include stamp on copy", null, showStamp, { showStamp = it })
             if (stamp != null && photo.location != null && template.usesRecordedLocation) {
                 ToggleRow("Include recorded location on copy", null, includeLocation, { includeLocation = it })
             }
             if (stamp != null || marks.isNotEmpty()) {
-                OutlinedButton(
+                FinchOutlineButton(
                     onClick = { model.sharePhotoCopy(photo, stamp, marks) },
                     enabled = !model.busy,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text(if (marks.isEmpty()) "Share stamped copy" else "Share marked-up copy") }
+                ) { FinchText(if (marks.isEmpty()) "Share stamped copy" else "Share marked-up copy") }
             }
         }
-        if (model.busy) CircularProgressIndicator(Modifier.size(28.dp).align(Alignment.CenterHorizontally))
+        if (model.busy) FinchSpinner(Modifier.size(28.dp).align(Alignment.CenterHorizontally))
     }
     if (editStamp) {
         val image = rememberStampBackdrop(file)
@@ -590,8 +567,8 @@ internal fun MediaThumbnail(file: File, video: Boolean, modifier: Modifier) {
     Box(modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainer),
         contentAlignment = Alignment.Center) {
         frame?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-        Icon(
-            Icons.Outlined.PlayCircleOutline, null, Modifier.size(20.dp),
+        FinchIcon(
+            R.drawable.lucide_circle_play, null, Modifier.size(20.dp),
             tint = if (frame != null) Color.White else MaterialTheme.colorScheme.onSurface,
         )
     }
@@ -604,7 +581,7 @@ private fun ClipPreview(file: File, modifier: Modifier) {
     Box(modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer),
         contentAlignment = Alignment.Center) {
         if (failed) {
-            Text("Video preview unavailable")
+            FinchText("Video preview unavailable")
         } else if (playing) {
             AndroidView(
                 factory = { context ->
@@ -634,7 +611,7 @@ private fun ClipPreview(file: File, modifier: Modifier) {
             )
         } else {
             MediaThumbnail(file, true, Modifier.fillMaxSize())
-            Button(onClick = { playing = true }) { Text("Play clip") }
+            FinchButton(onClick = { playing = true }) { FinchText("Play clip") }
         }
     }
 }
@@ -650,12 +627,12 @@ internal fun ToggleRow(title: String, detail: String?, enabled: Boolean, onChang
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
+            FinchText(title, style = MaterialTheme.typography.bodyLarge)
             if (detail != null) {
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FinchText(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Switch(checked = enabled, onCheckedChange = null)
+        FinchSwitch(checked = enabled, onCheckedChange = null)
     }
 }
 
@@ -694,10 +671,10 @@ internal fun PhotoImage(
         if (image != null) {
             Image(image, description, Modifier.fillMaxSize(), contentScale = if (reduceSize) ContentScale.Crop else ContentScale.Fit)
         } else if (preview.unavailable) {
-            if (!reduceSize) Text("Photo preview unavailable")
-            else Icon(Icons.Outlined.Image, contentDescription = null)
+            if (!reduceSize) FinchText("Photo preview unavailable")
+            else FinchIcon(R.drawable.lucide_image, contentDescription = null)
         } else {
-            CircularProgressIndicator(Modifier.size(if (reduceSize) 18.dp else 30.dp))
+            FinchSpinner(Modifier.size(if (reduceSize) 18.dp else 30.dp))
         }
     }
 }

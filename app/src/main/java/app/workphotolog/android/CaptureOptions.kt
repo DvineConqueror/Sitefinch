@@ -10,12 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,17 +33,17 @@ import kotlinx.coroutines.withTimeoutOrNull
 @Composable
 internal fun CaptureNoteDialog(note: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
     var value by rememberSaveable { mutableStateOf(note) }
-    AlertDialog(
+    FinchDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Note for next capture") },
+        title = { FinchText("Note for next capture") },
         text = {
-            OutlinedTextField(
-                value, { value = it.take(500) }, label = { Text("Job note") },
+            FinchTextField(
+                value, { value = it.take(500) }, label = "Job note",
                 minLines = 3, maxLines = 5, modifier = Modifier.fillMaxWidth(),
             )
         },
-        confirmButton = { TextButton(onClick = { onSave(value.trim()) }) { Text("Save note") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { FinchButton(onClick = { onSave(value.trim()) }) { FinchText("Save note") } },
+        dismissButton = { FinchTextButton(onClick = onDismiss) { FinchText("Cancel") } },
     )
 }
 
@@ -87,46 +82,46 @@ internal fun CaptureAddressDialog(
             }
         }
     }
-    AlertDialog(
+    FinchDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Capture location") },
+        title = { FinchText("Capture location") },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                TextButton(onClick = onToggleGps) { Text(if (gpsEnabled) "Turn GPS off" else "Turn GPS on") }
-                OutlinedTextField(
-                    value, { value = it.take(140) }, label = { Text("Manual address (optional)") },
+                FinchTextButton(onClick = onToggleGps) { FinchText(if (gpsEnabled) "Turn GPS off" else "Turn GPS on") }
+                FinchTextField(
+                    value, { value = it.take(140) }, label = "Manual address (optional)",
                     modifier = Modifier.fillMaxWidth(), maxLines = 2,
                 )
-                Text(when {
+                FinchText(when {
                     !gpsEnabled -> "Turn on location to fill the stamp from your current position."
                     automaticAddress.isNotBlank() -> "Automatic address · $automaticAddress"
                     !hasFix -> "Finding your position…"
                     else -> "Looking up your address. You can enter it manually if lookup is unavailable."
                 },
                     style = MaterialTheme.typography.bodySmall)
-                TextButton(
+                FinchTextButton(
                     enabled = gpsEnabled && !lookingUp,
                     onClick = { lookUp(null) },
-                ) { Text("Find nearby addresses") }
-                TextButton(
+                ) { FinchText("Find nearby addresses") }
+                FinchTextButton(
                     enabled = value.trim().length >= 3 && !lookingUp,
                     onClick = { lookUp(value.trim()) },
-                ) { Text("Search by name") }
+                ) { FinchText("Search by name") }
                 matches.forEach { match ->
-                    TextButton(onClick = {
+                    FinchTextButton(onClick = {
                         value = match.take(140).dropLastWhile(Char::isHighSurrogate)
                         matches = emptyList()
-                    }) { Text(match, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+                    }) { FinchText(match, maxLines = 3, overflow = TextOverflow.Ellipsis) }
                 }
-                if (lookingUp) CircularProgressIndicator()
-                result?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (lookingUp) FinchSpinner()
+                result?.let { FinchText(it, style = MaterialTheme.typography.bodySmall) }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(value.trim()) }) { Text("Set address") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        confirmButton = { FinchButton(onClick = { onSave(value.trim()) }) { FinchText("Set address") } },
+        dismissButton = { FinchTextButton(onClick = onDismiss) { FinchText("Close") } },
     )
 }
 

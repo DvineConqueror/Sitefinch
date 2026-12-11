@@ -35,6 +35,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -48,46 +51,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.CameraAlt
-import androidx.compose.material.icons.outlined.Cameraswitch
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.FlashlightOff
-import androidx.compose.material.icons.outlined.FlashlightOn
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.MicOff
-import androidx.compose.material.icons.outlined.Pause
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Stop
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.LocationOff
-import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface as MaterialSurface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -106,7 +70,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -114,6 +77,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -157,13 +121,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun WorkPhotoApp(model: WorkPhotoModel = viewModel()) {
     val context = LocalContext.current
     val projects by model.projects.collectAsStateWithLifecycle()
     val currentProject = projects.firstOrNull { it.id == model.selectedProjectId } ?: projects.firstOrNull()
-    val snackbar = remember { SnackbarHostState() }
     var showPhotoSettings by rememberSaveable { mutableStateOf(false) }
 
     BackHandler(enabled = model.page != Page.CAMERA || model.captureLocked) {
@@ -171,7 +133,7 @@ private fun WorkPhotoApp(model: WorkPhotoModel = viewModel()) {
     }
     LaunchedEffect(model.notice) {
         val message = model.notice ?: return@LaunchedEffect
-        snackbar.showSnackbar(message)
+        delay(3_500)
         if (model.notice == message) model.clearNotice()
     }
     LaunchedEffect(model.shareRequest) {
@@ -184,52 +146,57 @@ private fun WorkPhotoApp(model: WorkPhotoModel = viewModel()) {
         }
     }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
-        topBar = {
-            TopAppBar(
-                title = {
-                    val title = when (model.page) {
-                        Page.CAMERA -> "Sitefinch"
-                        Page.REVIEW -> if (model.draft?.isVideo == true) "Review clip" else "Review photo"
-                        Page.PROJECTS -> "Projects"
-                        Page.ALBUM -> currentProject?.name ?: "Project photos"
-                        Page.PHOTO -> if (model.activePhoto?.isVideo == true) "Clip details" else "Photo details"
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        if (model.page == Page.CAMERA) {
-                            Image(
-                                painterResource(R.drawable.sitefinch_mark), contentDescription = null,
-                                modifier = Modifier.size(34.dp).background(Color(0xfff0e6ce), RoundedCornerShape(10.dp)),
-                            )
-                        }
-                        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                    }
-                },
-                navigationIcon = {
-                    if (model.page != Page.CAMERA) {
-                        IconButton(onClick = model::back, enabled = !model.busy) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-                        }
-                    }
-                },
-                actions = {
-                    if (model.page == Page.CAMERA) {
-                        IconButton(onClick = { showPhotoSettings = true }, enabled = !model.captureLocked) {
-                            Icon(Icons.Outlined.Settings, "Photo settings")
-                        }
-                    }
-                },
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxSize().background(colors.surface).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        val title = when (model.page) {
+            Page.CAMERA -> "Sitefinch"
+            Page.REVIEW -> if (model.draft?.isVideo == true) "Review clip" else "Review photo"
+            Page.PROJECTS -> "Projects"
+            Page.ALBUM -> currentProject?.name ?: "Project photos"
+            Page.PHOTO -> if (model.activePhoto?.isVideo == true) "Clip details" else "Photo details"
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (model.page == Page.CAMERA) {
+                Image(
+                    painterResource(R.drawable.sitefinch_mark), contentDescription = null,
+                    modifier = Modifier.size(34.dp).background(Color(0xfff0e6ce), RoundedCornerShape(10.dp)),
+                )
+            } else {
+                FinchIconButton(onClick = model::back, enabled = !model.busy) {
+                    FinchIcon(R.drawable.lucide_arrow_left, contentDescription = "Back")
+                }
+            }
+            FinchText(
+                title, Modifier.weight(1f).semantics { heading() }, fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-        },
-    ) { insets ->
-        Box(Modifier.fillMaxSize().padding(insets)) {
+            if (model.page == Page.CAMERA) {
+                FinchIconButton(onClick = { showPhotoSettings = true }, enabled = !model.captureLocked) {
+                    FinchIcon(R.drawable.lucide_settings, "Photo settings")
+                }
+            }
+        }
+        FinchRule()
+        Box(Modifier.fillMaxWidth().weight(1f)) {
             when (model.page) {
                 Page.CAMERA -> CameraPage(model, currentProject)
                 Page.REVIEW -> model.draft?.let { ReviewScreen(model, it, currentProject) }
                 Page.PROJECTS -> ProjectsScreen(model, projects)
                 Page.ALBUM -> currentProject?.let { AlbumScreen(model, it) }
                 Page.PHOTO -> model.activePhoto?.let { PhotoDetailsScreen(model, it, currentProject) }
+            }
+            model.notice?.let { message ->
+                FinchText(
+                    message,
+                    Modifier.align(Alignment.BottomCenter).padding(16.dp)
+                        .background(colors.inverseSurface, RoundedCornerShape(10.dp)).padding(12.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    color = colors.inverseOnSurface,
+                )
             }
         }
     }
@@ -240,12 +207,12 @@ private fun WorkPhotoApp(model: WorkPhotoModel = viewModel()) {
     SitefinchSettings(model, showPhotoSettings) { showPhotoSettings = false }
 
     if (model.showDiscard) {
-        AlertDialog(
+        FinchDialog(
             onDismissRequest = model::dismissDiscard,
-            title = { Text(if (model.draft?.isVideo == true) "Discard this clip?" else "Discard this photo?") },
-            text = { Text("The capture and your review notes will be deleted.") },
-            confirmButton = { TextButton(onClick = model::discard) { Text("Discard capture") } },
-            dismissButton = { TextButton(onClick = model::dismissDiscard) { Text("Keep reviewing") } },
+            title = { FinchText(if (model.draft?.isVideo == true) "Discard this clip?" else "Discard this photo?") },
+            text = { FinchText("The capture and your review notes will be deleted.") },
+            confirmButton = { FinchDangerButton(onClick = model::discard) { FinchText("Discard capture") } },
+            dismissButton = { FinchTextButton(onClick = model::dismissDiscard) { FinchText("Keep reviewing") } },
         )
     }
 }
@@ -386,30 +353,30 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(
+            FinchTextButton(
                 onClick = model::openProjects,
                 enabled = canConfigure,
                 contentPadding = PaddingValues(horizontal = 10.dp),
                 modifier = Modifier.weight(1f, fill = false).testTag("projectPicker"),
             ) {
-                Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(20.dp))
-                Text(
+                FinchIcon(R.drawable.lucide_folder_open, contentDescription = null, modifier = Modifier.size(20.dp))
+                FinchText(
                     project?.name ?: "Choose project",
                     modifier = Modifier.padding(start = 8.dp),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            FilledTonalButton(
+            FinchTonalButton(
                 onClick = { showAddress = true },
                 enabled = canConfigure,
                 contentPadding = PaddingValues(horizontal = 10.dp),
             ) {
-                Icon(
-                    if (activeLocation) Icons.Outlined.LocationOn else Icons.Outlined.LocationOff,
+                FinchIcon(
+                    if (activeLocation) R.drawable.lucide_map_pin else R.drawable.lucide_map_pin_off,
                     null, Modifier.size(18.dp),
                 )
-                Text(
+                FinchText(
                     when {
                         activeLocation && previewFix == null -> "Locating…"
                         activeLocation -> "Location on"
@@ -422,7 +389,7 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
         }
 
         if (showLocationWarning) {
-            MaterialSurface(
+            FinchBanner(
                 onClick = ::openDeviceLocationSettings,
                 enabled = canConfigure,
                 modifier = Modifier.fillMaxWidth().testTag("locationServicesBanner")
@@ -436,10 +403,10 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Outlined.LocationOff, contentDescription = null, modifier = Modifier.size(22.dp))
+                    FinchIcon(R.drawable.lucide_map_pin_off, contentDescription = null, modifier = Modifier.size(22.dp))
                     Column {
-                        Text("Unable to get location", style = MaterialTheme.typography.titleSmall)
-                        Text("Please turn on Location Services", style = MaterialTheme.typography.bodySmall)
+                        FinchText("Unable to get location", style = MaterialTheme.typography.titleSmall)
+                        FinchText("Please turn on Location Services", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -479,7 +446,7 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                         )
                         if (canConfigure) {
                             PreviewTool(
-                                Icons.Outlined.Tune, "Edit active stamp", enabled = true,
+                                R.drawable.lucide_sliders_horizontal, "Edit active stamp", enabled = true,
                                 modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
                                 onClick = {
                                     studioImage = bound.view.stampBackdrop()
@@ -495,7 +462,7 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                     ) {
                         if (bound.camera.cameraInfo.hasFlashUnit()) {
                             PreviewTool(
-                                if (torchOn) Icons.Outlined.FlashlightOn else Icons.Outlined.FlashlightOff,
+                                if (torchOn) R.drawable.lucide_flashlight else R.drawable.lucide_flashlight_off,
                                 if (torchOn) "Turn light off" else "Turn light on", canConfigure,
                             ) {
                                 torchOn = !torchOn
@@ -504,7 +471,7 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                         }
                         if (mode == CaptureMode.VIDEO) {
                             PreviewTool(
-                                if (recordAudio) Icons.Outlined.Mic else Icons.Outlined.MicOff,
+                                if (recordAudio) R.drawable.lucide_mic else R.drawable.lucide_mic_off,
                                 if (recordAudio) "Mute clip recording" else "Record clip with sound", canConfigure,
                             ) {
                                 if (activity.hasPermission(Manifest.permission.RECORD_AUDIO)) {
@@ -521,14 +488,14 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                             }
                         }
                         if (bound.canFlip) {
-                            PreviewTool(Icons.Outlined.Cameraswitch, "Switch camera", canConfigure) {
+                            PreviewTool(R.drawable.lucide_switch_camera, "Switch camera", canConfigure) {
                                 session = null
                                 torchOn = false
                                 frontFacing = !frontFacing
                             }
                         }
                         PreviewTool(
-                            Icons.Outlined.EditNote,
+                            R.drawable.lucide_notebook_pen,
                             if (model.nextCaptureNote.isBlank()) "Add capture note" else "Edit capture note",
                             canConfigure,
                         ) { showNote = true }
@@ -551,7 +518,7 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                     }
                     if (status != null) {
                         val seconds = status.elapsedSeconds
-                        Text(
+                        FinchText(
                             (if (status.paused) "Paused " else "") +
                                 String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60),
                             color = Color.White,
@@ -561,7 +528,7 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                     }
                 }
                 if (bound == null || model.busy || model.recordingFinishing) {
-                    CircularProgressIndicator(
+                    FinchSpinner(
                         modifier = Modifier.size(34.dp),
                         color = Color(0xffe1ebcc),
                     )
@@ -574,19 +541,19 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.padding(24.dp),
                 ) {
-                    Icon(
-                        Icons.Outlined.CameraAlt,
+                    FinchIcon(
+                        R.drawable.lucide_camera,
                         contentDescription = null,
                         tint = Color(0xffd5e0c4),
                         modifier = Modifier.size(40.dp),
                     )
-                    Text(
+                    FinchText(
                         if (bindFailed) "Camera unavailable" else "Camera access needed",
                         style = MaterialTheme.typography.titleMedium,
                         textAlign = TextAlign.Center,
                         color = Color(0xfff0f3e9),
                     )
-                    Button(
+                    FinchButton(
                         onClick = {
                             when {
                                 bindFailed -> {
@@ -601,7 +568,7 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                             }
                         },
                     ) {
-                        Text(
+                        FinchText(
                             when {
                                 bindFailed -> "Retry camera"
                                 cameraIsBlocked -> "Open camera settings"
@@ -617,20 +584,20 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(
+            FinchTextButton(
                 onClick = { project?.let(model::openAlbum) },
                 enabled = project != null && canConfigure,
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(horizontal = 4.dp),
             ) {
                 if (recent != null) {
-                    val item = recent ?: return@TextButton
+                    val item = recent ?: return@FinchTextButton
                     CameraControl("Album") {
                         MediaThumbnail(model.repository.originalFile(item), item.isVideo, Modifier.size(28.dp))
                     }
                 } else {
                     CameraControl("Album") {
-                        Icon(Icons.Outlined.FolderOpen, null, Modifier.size(22.dp))
+                        FinchIcon(R.drawable.lucide_folder_open, null, Modifier.size(22.dp))
                     }
                 }
             }
@@ -640,7 +607,7 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                 mode == CaptureMode.VIDEO -> "Record clip"
                 else -> "Take photo"
             }
-            FilledIconButton(
+            FinchFilledIconButton(
                 onClick = {
                     val bound = session
                     val freshFix = viewfinderSample?.takeIf { activeLocation }?.let { (fix, sampledAt) ->
@@ -664,13 +631,13 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                     contentAlignment = Alignment.Center,
                 ) {
                     if (status != null) {
-                        Icon(Icons.Outlined.Stop, null, Modifier.size(32.dp))
+                        FinchIcon(R.drawable.lucide_square, null, Modifier.size(32.dp))
                     } else if (mode == CaptureMode.VIDEO) {
                         Box(Modifier.size(34.dp).background(Color(0xffff9c8e), CircleShape))
                     }
                 }
             }
-            TextButton(
+            FinchTextButton(
                 onClick = {
                     if (status != null) {
                         model.toggleVideoPause()
@@ -695,11 +662,11 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                 }
                 CameraControl(label, activeName.takeIf { status == null }) {
                     val icon = when {
-                        status?.paused == true -> Icons.Outlined.PlayArrow
-                        status != null -> Icons.Outlined.Pause
-                        else -> Icons.Outlined.Description
+                        status?.paused == true -> R.drawable.lucide_play
+                        status != null -> R.drawable.lucide_pause
+                        else -> R.drawable.lucide_file_text
                     }
-                    Icon(icon, null, Modifier.size(22.dp))
+                    FinchIcon(icon, null, Modifier.size(22.dp))
                 }
             }
         }
@@ -707,9 +674,9 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center,
         ) {
-            SingleChoiceSegmentedButtonRow {
-                CaptureMode.entries.forEachIndexed { index, option ->
-                    SegmentedButton(
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                CaptureMode.entries.forEach { option ->
+                    FinchChip(
                         selected = mode == option,
                         onClick = {
                             if (mode != option) {
@@ -719,8 +686,7 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                                 model.setCaptureMode(option)
                             }
                         },
-                        label = { Text(if (option == CaptureMode.PHOTO) "Photo" else "Video") },
-                        shape = SegmentedButtonDefaults.itemShape(index, CaptureMode.entries.size),
+                        label = { FinchText(if (option == CaptureMode.PHOTO) "Photo" else "Video") },
                         enabled = canConfigure,
                         modifier = Modifier.testTag(if (option == CaptureMode.PHOTO) "photoMode" else "videoMode"),
                     )
@@ -837,14 +803,14 @@ private fun LiveStamp(
 
 @Composable
 private fun PreviewTool(
-    icon: ImageVector,
+    icon: Int,
     label: String,
     enabled: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    IconButton(onClick, enabled = enabled, modifier = modifier.background(Color(0xcc20271d), CircleShape)) {
-        Icon(icon, label, tint = Color.White)
+    FinchIconButton(onClick, enabled = enabled, modifier = modifier.background(Color(0xcc20271d), CircleShape)) {
+        FinchIcon(icon, label, tint = Color.White)
     }
 }
 
@@ -864,7 +830,7 @@ private fun PhotoRatioControl(
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier) {
-        MaterialSurface(
+        FinchBanner(
             onClick = { expanded = true },
             enabled = enabled,
             shape = CircleShape,
@@ -874,13 +840,13 @@ private fun PhotoRatioControl(
                 contentDescription = "Photo aspect ratio, ${ratio.label}"
             },
         ) {
-            Text(ratio.label, Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            FinchText(ratio.label, Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                 style = MaterialTheme.typography.labelLarge)
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        FinchMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             PhotoRatio.entries.forEach { choice ->
-                DropdownMenuItem(
-                    text = { Text(choice.label) },
+                FinchMenuItem(
+                    text = { FinchText(choice.label) },
                     modifier = Modifier.testTag("photoRatio" + choice.name).semantics { selected = choice == ratio },
                     onClick = {
                         expanded = false
@@ -896,9 +862,9 @@ private fun PhotoRatioControl(
 private fun CameraControl(label: String, detail: String? = null, icon: @Composable () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         icon()
-        Text(label, modifier = Modifier.padding(top = 4.dp), textAlign = TextAlign.Center)
+        FinchText(label, modifier = Modifier.padding(top = 4.dp), textAlign = TextAlign.Center)
         detail?.let {
-            Text(
+            FinchText(
                 it, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -911,7 +877,7 @@ private fun CameraControl(label: String, detail: String? = null, icon: @Composab
 private fun shutterRingColor(enabled: Boolean): Color = if (enabled) {
     MaterialTheme.colorScheme.onPrimary
 } else {
-    IconButtonDefaults.filledIconButtonColors().disabledContentColor
+    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
 }
 
 private fun Activity.openApplicationSettings() {

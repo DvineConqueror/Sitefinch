@@ -15,23 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,7 +36,6 @@ import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SitefinchSettings(model: WorkPhotoModel, visible: Boolean, onClose: () -> Unit) {
     val context = LocalContext.current
@@ -120,18 +103,14 @@ internal fun SitefinchSettings(model: WorkPhotoModel, visible: Boolean, onClose:
     }
 
     if (visible && available == null) {
-        ModalBottomSheet(
-            onDismissRequest = onClose,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        ) {
-            MatchDialogSystemBars()
+        FinchSheet(onDismiss = onClose) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
+                    FinchText(
                         "Settings", Modifier.weight(1f).semantics { heading() },
                         style = MaterialTheme.typography.headlineSmall,
                     )
-                    IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close settings") }
+                    FinchIconButton(onClick = onClose) { FinchIcon(R.drawable.lucide_x, "Close settings") }
                 }
                 Column(
                     Modifier.fillMaxWidth().heightIn(max = 590.dp).verticalScroll(rememberScrollState())
@@ -140,7 +119,7 @@ internal fun SitefinchSettings(model: WorkPhotoModel, visible: Boolean, onClose:
                 ) {
                     SettingsHeading("Appearance")
                     AppearanceChoices(model)
-                    HorizontalDivider()
+                    FinchRule()
                     SettingsHeading("Capture")
                     ToggleRow(
                         "Save photos to Gallery",
@@ -154,30 +133,30 @@ internal fun SitefinchSettings(model: WorkPhotoModel, visible: Boolean, onClose:
                         model.includeCodeInGallery,
                         model::updateIncludeCodeInGallery,
                     )
-                    HorizontalDivider()
+                    FinchRule()
                     SettingsHeading("Library backup")
-                    Text("Save your projects, captures and styles to a ZIP. Restore merges them into this library.",
+                    FinchText("Save your projects, captures and styles to a ZIP. Restore merges them into this library.",
                         style = MaterialTheme.typography.bodyMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TextButton(enabled = !model.captureLocked, onClick = {
+                        FinchTextButton(enabled = !model.captureLocked, onClick = {
                             backup.launch("Sitefinch-${LocalDate.now()}.zip")
-                        }) { Text("Create backup") }
-                        TextButton(enabled = !model.captureLocked, onClick = {
+                        }) { FinchText("Create backup") }
+                        FinchTextButton(enabled = !model.captureLocked, onClick = {
                             restore.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed"))
-                        }) { Text("Restore backup") }
+                        }) { FinchText("Restore backup") }
                     }
-                    HorizontalDivider()
+                    FinchRule()
                     SettingsHeading("App updates")
-                    Text("Installed version ${updater.installedVersion}", style = MaterialTheme.typography.bodyMedium)
+                    FinchText("Installed version ${updater.installedVersion}", style = MaterialTheme.typography.bodyMedium)
                     if (updater.updatesSupported) {
-                        TextButton(enabled = !checking && progress == null, onClick = { check(manual = true) }) {
-                            Text("Check for updates")
+                        FinchTextButton(enabled = !checking && progress == null, onClick = { check(manual = true) }) {
+                            FinchText("Check for updates")
                         }
                     } else {
-                        Text("In-app updates require the signed ARM64 build.",
+                        FinchText("In-app updates require the signed ARM64 build.",
                             style = MaterialTheme.typography.bodySmall)
                     }
-                    status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    status?.let { FinchText(it, style = MaterialTheme.typography.bodySmall) }
                 }
             }
         }
@@ -190,25 +169,25 @@ internal fun SitefinchSettings(model: WorkPhotoModel, visible: Boolean, onClose:
         updater.dismiss(release)
         available = null
     }
-    AlertDialog(
+    FinchDialog(
         onDismissRequest = ::dismiss,
-        title = { Text("Sitefinch ${release.version} is available") },
+        title = { FinchText("Sitefinch ${release.version} is available") },
         text = {
             Column(
                 Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Download from GitHub, then confirm the update in Android.")
-                if (release.notes.isNotBlank()) Text(release.notes, style = MaterialTheme.typography.bodySmall)
+                FinchText("Download from GitHub, then confirm the update in Android.")
+                if (release.notes.isNotBlank()) FinchText(release.notes, style = MaterialTheme.typography.bodySmall)
                 progress?.let {
-                    LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth())
-                    Text("Downloading… ${(it * 100).toInt()}%")
+                    FinchProgress(progress = { it }, modifier = Modifier.fillMaxWidth())
+                    FinchText("Downloading… ${(it * 100).toInt()}%")
                 }
-                if (!checking) status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (!checking) status?.let { FinchText(it, style = MaterialTheme.typography.bodySmall) }
             }
         },
         confirmButton = {
-            Button(enabled = progress == null, onClick = {
+            FinchButton(enabled = progress == null, onClick = {
                 status = null
                 progress = 0f
                 scope.launch {
@@ -229,42 +208,42 @@ internal fun SitefinchSettings(model: WorkPhotoModel, visible: Boolean, onClose:
                         progress = null
                     }
                 }
-            }) { Text("Download update") }
+            }) { FinchText("Download update") }
         },
-        dismissButton = { TextButton(enabled = progress == null, onClick = ::dismiss) { Text("Later") } },
+        dismissButton = { FinchTextButton(enabled = progress == null, onClick = ::dismiss) { FinchText("Later") } },
     )
 }
 
 @Composable
 private fun SettingsHeading(title: String) {
-    Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+    FinchText(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
 }
 
 @Composable
 private fun AppearanceChoices(model: WorkPhotoModel) {
     FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (mode in AppAppearance.entries) {
-            FilterChip(
+            FinchChip(
                 selected = model.appearance == mode,
                 onClick = { model.setAppearance(mode) },
-                label = { Text(mode.label) },
+                label = { FinchText(mode.label) },
                 leadingIcon = if (model.appearance == mode) ({
-                    Icon(Icons.Outlined.Check, null, Modifier.size(18.dp))
+                    FinchIcon(R.drawable.lucide_check, null, Modifier.size(18.dp))
                 }) else null,
             )
         }
     }
-    Text("Color theme", style = MaterialTheme.typography.labelLarge)
+    FinchText("Color theme", style = MaterialTheme.typography.labelLarge)
     FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (palette in AppPalette.entries) {
             if (palette == AppPalette.WALLPAPER && Build.VERSION.SDK_INT < 31) continue
-            FilterChip(
+            FinchChip(
                 selected = model.palette == palette,
                 onClick = { model.setPalette(palette) },
-                label = { Text(palette.label) },
+                label = { FinchText(palette.label) },
                 leadingIcon = {
-                    Icon(
-                        if (model.palette == palette) Icons.Outlined.Check else Icons.Outlined.Palette,
+                    FinchIcon(
+                        if (model.palette == palette) R.drawable.lucide_check else R.drawable.lucide_palette,
                         null, Modifier.size(18.dp),
                         tint = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
                             palette.sample ?: MaterialTheme.colorScheme.primary

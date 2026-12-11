@@ -1,12 +1,15 @@
 package app.workphotolog.android
 
 import android.os.Build
+import android.view.Window
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
@@ -111,13 +114,15 @@ internal fun WorkPhotoTheme(dark: Boolean, palette: AppPalette, content: @Compos
             )
         }
     }
-    MaterialTheme(colorScheme = colors, content = content)
+    MaterialTheme(colorScheme = colors) {
+        CompositionLocalProvider(LocalContentColor provides colors.onSurface, content = content)
+    }
 }
 
 @Composable
-internal fun MatchDialogSystemBars() {
+internal fun MatchDialogSystemBars(modalWindow: Window? = null) {
     val view = LocalView.current
-    val window = (view.parent as? DialogWindowProvider)?.window ?: return
+    val window = modalWindow ?: (view.parent as? DialogWindowProvider)?.window ?: return
     val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     SideEffect {
         WindowCompat.getInsetsController(window, view).apply {

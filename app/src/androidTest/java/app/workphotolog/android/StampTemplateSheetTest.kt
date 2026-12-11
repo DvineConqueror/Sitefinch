@@ -17,7 +17,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -27,6 +30,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -41,6 +45,38 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class StampTemplateSheetTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun savedLibraryFiltersAndAppliesTheSelectedTemplate() {
+        val roof = fieldKitTemplates.first().template
+        val crews = fieldKitTemplates.last().template
+        var applied: StampTemplate? = null
+        compose.setContent {
+            MaterialTheme {
+                var open by rememberSaveable { mutableStateOf(true) }
+                if (open) {
+                    StampTemplateSheet(
+                        StampTemplate(),
+                        onApply = {
+                            applied = it
+                            open = false
+                        },
+                        onDismiss = { open = false },
+                        library = mapOf("Roof survey" to roof, "Crew log" to crews),
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("savedStyles").performClick()
+        compose.onNodeWithText("Saved templates").assertIsDisplayed()
+        compose.onNodeWithTag("searchTemplates").performTextInput("roof")
+        compose.onNode(hasTestTag("savedStamp") and hasText("Crew log")).assertDoesNotExist()
+        val result = compose.onNode(hasTestTag("savedStamp") and hasText("Roof survey"))
+        result.performClick().assertIsSelected()
+        compose.onNodeWithTag("applyTemplate").performClick()
+        compose.onNodeWithTag("stampSheet").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(roof, applied) }
+    }
 
     @Test
     fun fieldKitsApplyAndTheirBundledMarksSurviveReload() {
@@ -142,6 +178,8 @@ class StampTemplateSheetTest {
         compose.onNodeWithTag("stampLayerPicker").performScrollTo().performClick()
         compose.onNodeWithTag("stampDragGroupCLOCK").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithText("Layer: Clock").assertIsDisplayed()
+        compose.onNodeWithTag("stampLayerSize").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(1.4f) }
         compose.onNodeWithTag("stampLayerFontMONO").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithTag("stampLayerColorGOLD").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithTag("applyTemplate").performClick()
@@ -149,6 +187,7 @@ class StampTemplateSheetTest {
             val updated = checkNotNull(applied)
             val restored = StampTemplate.fromJson(updated.toJson())
             assertEquals(updated, restored)
+            assertEquals(1.4f, restored.styleFor(StampGroup.CLOCK).scale, 0.01f)
             assertEquals(StampTypography.MONO, restored.styleFor(StampGroup.CLOCK).typography)
             assertEquals(StampTextColor.GOLD.argb, restored.styleFor(StampGroup.CLOCK).colorArgb)
             assertEquals(StampLayerStyle(), restored.styleFor(StampGroup.TITLE))

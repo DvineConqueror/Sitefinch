@@ -27,22 +27,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AddPhotoAlternate
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -101,16 +86,16 @@ private fun StampLayerInspector(
 ) {
     val style = template.styleFor(group)
     fun update(value: StampLayerStyle) = onChange(template.withLayerStyle(group, value))
-    HorizontalDivider()
+    FinchRule()
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(group.label, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall)
-        TextButton(
+        FinchText(group.label, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+        FinchTextButton(
             onClick = {
                 val reset = template.withLayerStyle(group, StampLayerStyle())
                 onChange(if (group == StampGroup.MAP) reset.copy(mapZoom = 1f) else reset)
             },
             enabled = style != StampLayerStyle() || (group == StampGroup.MAP && template.mapZoom != 1f),
-        ) { Text("Reset style") }
+        ) { FinchText("Reset style") }
     }
     StampPercentSlider("Size", style.scale, 0.5f..2f, "stampLayerSize") { update(style.copy(scale = it)) }
     StampPercentSlider("Opacity", style.opacity, 0f..1f, "stampLayerOpacity") { update(style.copy(opacity = it)) }
@@ -207,7 +192,7 @@ internal fun StampStudioEditor(
         val styleScroll = rememberScrollState()
         val appearance: @Composable () -> Unit = {
             if (section == StudioSection.LAYERS) {
-                TextButton(onClick = { section = StudioSection.DETAILS }) { Text("Choose fields") }
+                FinchTextButton(onClick = { section = StudioSection.DETAILS }) { FinchText("Choose fields") }
                 StampToggle("Separate text layers", template.layerEditing, "stampSeparateLayers",
                     detail = "Move and style each field on its own.",
                 ) { onChange(template.copy(layerEditing = it)) }
@@ -222,21 +207,21 @@ internal fun StampStudioEditor(
             if (section == StudioSection.LAYERS && selectedGroup !in listOf(StampGroup.WHOLE, StampGroup.DETAILS)) {
                 StampLayerInspector(template, selectedGroup, onChange)
                 when (selectedGroup) {
-                    StampGroup.LOGO -> TextButton(onClick = { section = StudioSection.LOGO }) {
-                        Text("Edit logo and crop")
+                    StampGroup.LOGO -> FinchTextButton(onClick = { section = StudioSection.LOGO }) {
+                        FinchText("Edit logo and crop")
                     }
                     StampGroup.STYLED_NOTE -> StampField("Custom text", template.styledNote, "stampLayerCustomText",
                         maxCharacters = 160,
                     ) { onChange(template.copy(styledNote = it)) }
                     StampGroup.MAP -> if (preview != null && preview.location == null) {
-                        Text(
+                        FinchText(
                             "This is a sample map. Captures use your recorded location.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else Unit
-                    StampGroup.ADDRESS, StampGroup.CONTACT -> TextButton(onClick = { section = StudioSection.DETAILS }) {
-                        Text("Edit fields in Details")
+                    StampGroup.ADDRESS, StampGroup.CONTACT -> FinchTextButton(onClick = { section = StudioSection.DETAILS }) {
+                        FinchText("Edit fields in Details")
                     }
                     else -> Unit
                 }
@@ -251,7 +236,7 @@ internal fun StampStudioEditor(
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
+            FinchText(
                 when {
                     preview == null -> "Sample preview"
                     template.showMap && preview.location == null -> "Capture preview · Sample map"
@@ -280,9 +265,9 @@ internal fun StampStudioEditor(
                 tag = { "stampEditor" + it.name },
                 onSelect = { section = it },
             )
-            HorizontalDivider()
+            FinchRule()
             if (section == StudioSection.LAYERS) {
-                Text(
+                FinchText(
                     "Tap a layer on the preview to select it. Drag it or use the arrows to move it.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -324,9 +309,10 @@ internal fun StudioPreviewFrame(
     sampleSubject: String? = null,
     onSelectLayer: ((StampGroup) -> Unit)? = null,
     showSampleMap: Boolean = false,
+    sampleImage: Bitmap? = null,
 ) {
     val shape = RoundedCornerShape(if (compact) 10.dp else 14.dp)
-    val image = preview?.image
+    val image = preview?.image ?: sampleImage
     val mapFix = preview?.location ?: sampleStampLocation.takeIf { preview == null || showSampleMap }
     val map = rememberStampMap(template.showMap, mapFix, template.mapZoom, template.onlineMap && preview?.location != null)
     val details = remember(template, logo, compact, preview, map, sampleSubject) {
@@ -415,7 +401,7 @@ internal fun StudioPreviewFrame(
         contentAlignment = Alignment.Center,
     ) {
         if (template.preset == null && image == null) {
-            Icon(Icons.Outlined.Image, contentDescription = null, tint = Color(0xffd5dec7), modifier = Modifier.size(26.dp))
+            FinchIcon(R.drawable.lucide_image, contentDescription = null, tint = Color(0xffd5dec7), modifier = Modifier.size(26.dp))
         } else {
             Canvas(
                 Modifier.matchParentSize().then(if (movingGroup == null) Modifier else dragTarget).then(
@@ -530,7 +516,7 @@ private fun StampDetailsEditor(
     StampField("Heading", template.heading, "stampHeading") { onChange(template.copy(heading = it)) }
     StampToggle("Show project", template.projectVisible, "stampShowProject") { onChange(template.copy(showProject = it)) }
 
-    HorizontalDivider()
+    FinchRule()
     StudioDisclosure("People and place", "stampPeoplePlace") {
         StampTextOption("Company", template.showCompany, template.organization, "stampCompany",
             onToggle = { onChange(template.copy(showCompany = it)) },
@@ -554,13 +540,13 @@ private fun StampDetailsEditor(
         )
     }
 
-    HorizontalDivider()
+    FinchRule()
     StudioDisclosure("Address", "stampAddressOptions") {
         StampToggle("Show address", template.showAddress, "stampShowAddress") {
             onChange(template.copy(showAddress = it))
         }
         if (template.showAddress) {
-            Text("With Location on, Sitefinch fills the selected details.",
+            FinchText("With Location on, Sitefinch fills the selected details.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             AddressPart.entries.forEach { part ->
                 StampToggle(part.label, part in template.addressParts, "stampAddress" + part.name) { checked ->
@@ -574,7 +560,7 @@ private fun StampDetailsEditor(
         }
     }
 
-    HorizontalDivider()
+    FinchRule()
     StudioDisclosure("Capture details", "stampCaptureFields") {
         StampToggle("Device time", template.showTime, "stampShowTime") { onChange(template.copy(showTime = it)) }
         StampToggle("Job note", template.showNote, "stampShowNote") { onChange(template.copy(showNote = it)) }
@@ -615,7 +601,7 @@ private fun StampDetailsEditor(
         ) { onChange(template.copy(showCompass = it)) }
     }
 
-    HorizontalDivider()
+    FinchRule()
     StudioDisclosure("Extra fields", "stampExtraFields") {
         StampToggle("Business card", template.showBusinessCard, "stampShowBusinessCard") {
             onChange(template.copy(showBusinessCard = it))
@@ -655,10 +641,10 @@ private fun StampDetailsEditor(
 @Composable
 private fun StudioDisclosure(title: String, tag: String, content: @Composable () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth().testTag(tag)) {
-        Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall)
-        Icon(
-            if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+    FinchTextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth().testTag(tag)) {
+        FinchText(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+        FinchIcon(
+            if (expanded) R.drawable.lucide_chevron_up else R.drawable.lucide_chevron_down,
             contentDescription = if (expanded) "Collapse" else "Expand",
         )
     }
@@ -705,28 +691,28 @@ private fun StampLogoEditor(
         }
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(
+        FinchOutlineButton(
             onClick = onPick,
             enabled = !importing,
             modifier = Modifier.testTag("pickStampLogo"),
         ) {
-            Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-            Text(if (template.logoId == null) "Choose image" else "Replace image", Modifier.padding(start = 8.dp))
+            FinchIcon(R.drawable.lucide_image_plus, contentDescription = null, modifier = Modifier.size(18.dp))
+            FinchText(if (template.logoId == null) "Choose image" else "Replace image", Modifier.padding(start = 8.dp))
         }
         if (template.logoId != null) {
-            TextButton(
+            FinchTextButton(
                 onClick = { onChange(template.copy(logoId = null, logoZoom = 1f)) },
                 enabled = !importing,
-            ) { Text("Remove logo") }
+            ) { FinchText("Remove logo") }
         }
     }
     if (importing) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            Text("Importing logo")
+            FinchSpinner(Modifier.size(16.dp), strokeWidth = 2.dp)
+            FinchText("Importing logo")
         }
     } else if (logoError) {
-        Text("Couldn't open this image. Choose another image.", color = MaterialTheme.colorScheme.error)
+        FinchText("Couldn't open this image. Choose another image.", color = MaterialTheme.colorScheme.error)
     }
     if (logo != null) {
         StudioHeading("Logo shape")
@@ -738,22 +724,22 @@ private fun StampLogoEditor(
             onChange(template.copy(logoSide = it))
         }
         StudioHeading("Crop zoom")
-        Slider(
+        FinchSlider(
             value = template.logoZoom,
             onValueChange = { onChange(template.copy(logoZoom = it)) },
             valueRange = 1f..3f,
             modifier = Modifier.fillMaxWidth().testTag("logoCropZoom")
                 .semantics { contentDescription = "Crop zoom" },
         )
-        TextButton(onClick = { onChange(template.copy(logoZoom = 1f)) }, enabled = template.logoZoom != 1f) {
-            Text("Reset crop")
+        FinchTextButton(onClick = { onChange(template.copy(logoZoom = 1f)) }, enabled = template.logoZoom != 1f) {
+            FinchText("Reset crop")
         }
     }
 }
 
 @Composable
 internal fun StudioHeading(label: String) {
-    Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+    FinchText(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
 }
 
 @Composable
@@ -764,10 +750,10 @@ private fun StampField(
     maxCharacters: Int = 64,
     onChange: (String) -> Unit,
 ) {
-    OutlinedTextField(
+    FinchTextField(
         value = value,
         onValueChange = { onChange(it.take(maxCharacters).dropLastWhile(Char::isHighSurrogate)) },
-        label = { Text(label) },
+        label = label,
         modifier = Modifier.fillMaxWidth().testTag(tag),
         singleLine = true,
     )
@@ -788,12 +774,12 @@ internal fun StampToggle(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(label)
+            FinchText(label)
             if (detail != null) {
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FinchText(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Switch(checked = checked, onCheckedChange = null)
+        FinchSwitch(checked = checked, onCheckedChange = null)
     }
 }
 
@@ -809,11 +795,11 @@ internal fun <T> ChoiceChips(
 ) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (value in values) {
-            FilterChip(
+            FinchChip(
                 selected = selected == value,
                 onClick = { onSelect(value) },
                 enabled = enabled(value),
-                label = { Text(label(value)) },
+                label = { FinchText(label(value)) },
                 leadingIcon = swatch?.let { color ->
                     {
                         Box(

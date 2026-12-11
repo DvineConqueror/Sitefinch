@@ -2,24 +2,17 @@ package app.workphotolog.android
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FileDownload
-import androidx.compose.material.icons.outlined.IosShare
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,9 +20,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import com.composeunstyled.UnstyledToggleSwitch
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -87,28 +83,29 @@ internal fun TemplateTransferPanel(
         }
     }
 
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(
-            enabled = !working && !model.busy,
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        LibraryAction(
+            "Import file",
             onClick = { open.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
-        ) {
-            Icon(Icons.Outlined.FileDownload, null)
-            Text("Import file", Modifier.padding(start = 8.dp))
-        }
-        TextButton(enabled = library.isNotEmpty() && !working && !model.busy, onClick = {
-            includeText = false
-            exportAll = true
-        }) {
-            Icon(Icons.Outlined.IosShare, null)
-            Text("Export all", Modifier.padding(start = 8.dp))
-        }
+            enabled = !working && !model.busy,
+            icon = R.drawable.lucide_download,
+            primary = library.isEmpty() && !working && !model.busy,
+        )
+        LibraryAction("Export all", enabled = library.isNotEmpty() && !working && !model.busy,
+            icon = R.drawable.lucide_upload, onClick = {
+                includeText = false
+                exportAll = true
+            },
+        )
     }
-    if (working) LinearProgressIndicator(Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-    status?.let {
-        Text(
+    val feedback = if (working) "Processing template file…" else status
+    feedback?.let {
+        LibraryText(
             it,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            style = MaterialTheme.typography.bodyMedium,
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -138,45 +135,50 @@ internal fun TemplateTransferPanel(
                 }
             }
         }
-        AlertDialog(
-            onDismissRequest = ::closeExport,
-            title = { Text(if (exportAll) "Export saved templates" else "Export template") },
-            text = {
-                MatchDialogSystemBars()
-                Column(
-                    Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text("The file includes template names, layouts, and logos. Your photos and capture history stay here.")
-                    ToggleRow(
-                        "Include saved text",
+        LibraryPrompt(
+            title = if (exportAll) "Export saved templates" else "Export template",
+            onDismiss = ::closeExport,
+            confirm = { LibraryAction("Share file", { export(false) }, icon = R.drawable.lucide_upload, primary = true) },
+            secondary = { LibraryAction("Save to Files", { export(true) }) },
+        ) {
+            val colors = MaterialTheme.colorScheme
+            LibraryText("The file includes template names, layouts, and logos. Your photos and capture history stay here.")
+            Row(
+                Modifier.toggleable(includeText, role = Role.Switch, onValueChange = { includeText = it }),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    LibraryText("Include saved text", style = MaterialTheme.typography.titleSmall)
+                    LibraryText(
                         "Adds text entered in the stamp, including names, addresses and contact details.",
-                        includeText,
-                    ) { includeText = it }
+                        color = colors.onSurfaceVariant,
+                    )
                 }
-            },
-            confirmButton = { Button(onClick = { export(false) }) { Text("Share file") } },
-            dismissButton = { TextButton(onClick = { export(true) }) { Text("Save to Files") } },
-        )
+                UnstyledToggleSwitch(
+                    toggled = includeText,
+                    modifier = Modifier.size(width = 54.dp, height = 32.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    backgroundColor = if (includeText) colors.primary else colors.surfaceContainerHighest,
+                    contentPadding = PaddingValues(5.dp),
+                ) {
+                    Box(
+                        Modifier.size(22.dp).background(
+                            if (includeText) colors.onPrimary else colors.onSurfaceVariant, RoundedCornerShape(6.dp),
+                        ),
+                    )
+                }
+            }
+        }
     }
 
     preview?.let { pack ->
         val names = pack.templates.keys.toList()
-        AlertDialog(
-            onDismissRequest = { preview = null },
-            title = { Text(if (names.size == 1) "Import template?" else "Import ${names.size} templates?") },
-            text = {
-                MatchDialogSystemBars()
-                Column(
-                    Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(names.take(3).joinToString("\n") + if (names.size > 3) "\n+${names.size - 3} more" else "")
-                    Text("Existing templates stay intact. Different templates with the same name get a numbered copy.")
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
+        LibraryPrompt(
+            title = if (names.size == 1) "Import template?" else "Import ${names.size} templates?",
+            onDismiss = { preview = null },
+            confirm = {
+                LibraryAction("Import", icon = R.drawable.lucide_download, primary = true, onClick = {
                     preview = null
                     runTransfer("Couldn't import templates. Check storage and try again.") {
                         val added = model.importTemplates(pack)
@@ -187,9 +189,12 @@ internal fun TemplateTransferPanel(
                             else -> "$added templates added to Saved."
                         }
                     }
-                }) { Text("Import") }
+                })
             },
-            dismissButton = { TextButton(onClick = { preview = null }) { Text("Cancel") } },
-        )
+            secondary = { LibraryAction("Cancel", { preview = null }, outlined = false) },
+        ) {
+            LibraryText(names.take(3).joinToString("\n") + if (names.size > 3) "\n+${names.size - 3} more" else "")
+            LibraryText("Existing templates stay intact. Different templates with the same name get a numbered copy.")
+        }
     }
 }
