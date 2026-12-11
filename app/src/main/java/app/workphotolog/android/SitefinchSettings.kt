@@ -124,6 +124,7 @@ internal fun SitefinchSettings(model: WorkPhotoModel, visible: Boolean, onClose:
             onDismissRequest = onClose,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         ) {
+            MatchDialogSystemBars()
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(

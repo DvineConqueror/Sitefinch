@@ -129,6 +129,7 @@ fun StampTemplateSheet(
             decorFitsSystemWindows = false,
         ),
     ) {
+        MatchDialogSystemBars()
         Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.BottomCenter) {
             Column(
                 Modifier.widthIn(max = 640.dp).fillMaxWidth()

@@ -142,6 +142,7 @@ internal fun TemplateTransferPanel(
             onDismissRequest = ::closeExport,
             title = { Text(if (exportAll) "Export saved templates" else "Export template") },
             text = {
+                MatchDialogSystemBars()
                 Column(
                     Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -165,6 +166,7 @@ internal fun TemplateTransferPanel(
             onDismissRequest = { preview = null },
             title = { Text(if (names.size == 1) "Import template?" else "Import ${names.size} templates?") },
             text = {
+                MatchDialogSystemBars()
                 Column(
                     Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
