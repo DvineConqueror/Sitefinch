@@ -27,16 +27,24 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.IosShare
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,6 +62,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -68,6 +77,7 @@ private enum class TemplateTab(val label: String, val tag: String) {
     EXPLORE("Explore", "exploreStyles"), SAVED("Saved", "savedStyles"),
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StampTemplateSheet(
     template: StampTemplate,
@@ -78,22 +88,34 @@ fun StampTemplateSheet(
     onDeleteTemplate: (String) -> Unit = {},
     preview: StampPreview? = null,
     startEditing: Boolean = false,
+    libraryModel: WorkPhotoModel? = null,
 ) {
     val appliedTemplate = rememberSaveable(saver = templateSaver) { template }
     val appliedKit = remember(appliedTemplate) {
         fieldKitTemplates.firstOrNull { it.template == appliedTemplate }
     }
+    val appliedSaved = remember(appliedTemplate) {
+        library.entries.firstOrNull { it.value == appliedTemplate }?.key
+    }
     var draft by rememberSaveable(stateSaver = templateSaver) { mutableStateOf(appliedTemplate) }
     var editing by rememberSaveable { mutableStateOf(startEditing && appliedTemplate.preset != null) }
-    var tab by rememberSaveable { mutableStateOf(if (appliedKit == null) TemplateTab.PRESETS else TemplateTab.FIELD_KITS) }
+    var tab by rememberSaveable {
+        mutableStateOf(when {
+            appliedSaved != null -> TemplateTab.SAVED
+            appliedKit != null -> TemplateTab.FIELD_KITS
+            else -> TemplateTab.PRESETS
+        })
+    }
     var category by rememberSaveable { mutableStateOf(ExploreCategory.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
-    var activeName by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeName by rememberSaveable { mutableStateOf(appliedSaved) }
     var activePreset by rememberSaveable {
         mutableStateOf(appliedKit?.tag ?: (starterTemplates + exploreTemplates).firstOrNull { it.template == appliedTemplate }?.tag)
     }
     var saving by rememberSaveable { mutableStateOf(false) }
     var removeName by rememberSaveable { mutableStateOf<String?>(null) }
+    var menuName by remember { mutableStateOf<String?>(null) }
+    var exportName by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
     val requestClose = {
         if (draft == appliedTemplate) onDismiss() else confirmDiscard = true
@@ -138,28 +160,36 @@ fun StampTemplateSheet(
                 if (editing) {
                     StampStudioEditor(draft, { draft = it }, body, preview)
                 } else {
+                    PrimaryScrollableTabRow(selectedTabIndex = tab.ordinal, edgePadding = 12.dp) {
+                        for (destination in TemplateTab.entries) {
+                            Tab(
+                                selected = tab == destination,
+                                onClick = {
+                                    if (tab != destination) query = ""
+                                    tab = destination
+                                },
+                                text = { Text(destination.label, maxLines = 1) },
+                                modifier = Modifier.testTag(destination.tag),
+                            )
+                        }
+                    }
                     Column(
                         modifier = body.testTag("templateCatalogScroll").verticalScroll(rememberScrollState()).fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (destination in TemplateTab.entries) {
-                                FilterChip(
-                                    selected = tab == destination,
-                                    onClick = {
-                                        if (tab != destination) query = ""
-                                        tab = destination
-                                    },
-                                    label = { Text(destination.label) },
-                                    modifier = Modifier.testTag(destination.tag),
-                                )
-                            }
+                        if (tab == TemplateTab.SAVED && libraryModel != null) {
+                            TemplateTransferPanel(
+                                libraryModel,
+                                exportName,
+                                onExportNameHandled = { exportName = null },
+                                onImported = { query = "" },
+                            )
                         }
-                        OutlinedTextField(
+                        if (tab != TemplateTab.SAVED || library.isNotEmpty()) OutlinedTextField(
                             value = query,
                             onValueChange = { query = it.take(64) },
-                            label = { Text("Search styles") },
+                            label = { Text(if (tab == TemplateTab.SAVED) "Search saved templates" else "Search templates") },
                             leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                             trailingIcon = if (query.isNotEmpty()) ({
                                 IconButton(onClick = { query = "" }) {
@@ -186,7 +216,8 @@ fun StampTemplateSheet(
                                 .sortedBy { it.key.lowercase() }
                             if (entries.isEmpty()) {
                                 Text(
-                                    if (library.isEmpty()) "Save a custom stamp to use it again." else "No styles match your search.",
+                                    if (library.isEmpty()) "Save a style from Customize or import one from another device."
+                                    else "No saved templates match your search.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(vertical = 12.dp),
@@ -203,8 +234,28 @@ fun StampTemplateSheet(
                                             activePreset = null
                                             draft = saved
                                         }
-                                        IconButton(onClick = { removeName = name }) {
-                                            Icon(Icons.Outlined.Delete, contentDescription = "Delete " + name)
+                                        Box {
+                                            IconButton(onClick = { menuName = name }) {
+                                                Icon(Icons.Outlined.MoreVert, contentDescription = "Options for $name")
+                                            }
+                                            DropdownMenu(expanded = menuName == name, onDismissRequest = { menuName = null }) {
+                                                if (libraryModel != null) DropdownMenuItem(
+                                                    text = { Text("Export template") },
+                                                    leadingIcon = { Icon(Icons.Outlined.IosShare, null) },
+                                                    onClick = {
+                                                        menuName = null
+                                                        exportName = name
+                                                    },
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("Delete style") },
+                                                    leadingIcon = { Icon(Icons.Outlined.Delete, null) },
+                                                    onClick = {
+                                                        menuName = null
+                                                        removeName = name
+                                                    },
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -233,18 +284,30 @@ fun StampTemplateSheet(
                 }
 
                 HorizontalDivider(Modifier.padding(top = 8.dp))
+                if (!editing) {
+                    Text(
+                        activeName ?: draft.displayName ?: "Clean photo",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp),
+                    )
+                }
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(
+                        start = 20.dp, end = 20.dp, top = if (editing) 12.dp else 0.dp, bottom = 12.dp,
+                    ),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (editing) {
-                        TextButton(
+                        FilledTonalButton(
                             onClick = { saving = true },
                             modifier = Modifier.weight(1f).testTag("saveTemplateStyle"),
                         ) { Text("Save style") }
                     } else {
-                        TextButton(
+                        FilledTonalButton(
                             onClick = { editing = true },
                             enabled = draft.preset != null,
                             modifier = Modifier.weight(1f).testTag("editTemplate"),

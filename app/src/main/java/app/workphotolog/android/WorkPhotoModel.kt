@@ -56,6 +56,8 @@ class WorkPhotoModel(private val app: Application) : AndroidViewModel(app) {
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val preferences = app.getSharedPreferences("camera", Context.MODE_PRIVATE)
+    internal val templateTransfer = TemplateTransfer(app)
+    internal var pendingTemplateExport: ByteArray? = null
 
     var page by mutableStateOf(Page.CAMERA)
         private set
@@ -66,6 +68,14 @@ class WorkPhotoModel(private val app: Application) : AndroidViewModel(app) {
     var autoSaveToGallery by mutableStateOf(preferences.getBoolean("auto_save_to_gallery", true))
         private set
     var includeCodeInGallery by mutableStateOf(preferences.getBoolean("include_code_in_gallery", false))
+        private set
+    internal var appearance by mutableStateOf(AppAppearance.entries.firstOrNull {
+        it.name == preferences.getString("appearance", null)
+    } ?: AppAppearance.DEVICE)
+        private set
+    internal var palette by mutableStateOf(AppPalette.entries.firstOrNull {
+        it.name == preferences.getString("palette", null)
+    } ?: AppPalette.FINCH)
         private set
     var stampTemplate by mutableStateOf(StampTemplate.fromJson(preferences.getString("stamp_template", null)))
         private set
@@ -127,9 +137,23 @@ class WorkPhotoModel(private val app: Application) : AndroidViewModel(app) {
         preferences.edit { putBoolean("include_code_in_gallery", enabled) }
     }
 
+    internal fun setAppearance(value: AppAppearance) {
+        appearance = value
+        preferences.edit { putString("appearance", value.name) }
+    }
+
+    internal fun setPalette(value: AppPalette) {
+        palette = value
+        preferences.edit { putString("palette", value.name) }
+    }
+
     fun applyStampTemplate(template: StampTemplate) {
         stampTemplate = template.copy(recordedAddress = emptyMap())
-        preferences.edit { putString("stamp_template", stampTemplate.toJson()) }
+        val activeProject = project?.id
+        preferences.edit {
+            putString("stamp_template", stampTemplate.toJson())
+            activeProject?.let { putString("project_stamp_$it", stampTemplate.toJson()) }
+        }
     }
 
     fun applyDraftStamp(template: StampTemplate) {
@@ -147,6 +171,14 @@ class WorkPhotoModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteStamp(name: String) = updateStampLibrary(stampLibrary - name)
+
+    internal suspend fun importTemplates(pack: TemplatePack): Int {
+        val incoming = templateTransfer.install(pack)
+        val current = stampLibrary
+        val merged = mergeTemplatePack(current, incoming)
+        if (merged.size != current.size) updateStampLibrary(merged)
+        return merged.size - current.size
+    }
 
     private fun readStampLibrary(): Map<String, StampTemplate> {
         val saved = preferences.getString("stamp_library", null) ?: return emptyMap()
@@ -536,8 +568,17 @@ class WorkPhotoModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private fun rememberProject(target: Project) {
+        val previous = project?.id
+        val previousStamp = stampTemplate
+        if (previous != target.id) {
+            stampTemplate = StampTemplate.fromJson(preferences.getString("project_stamp_${target.id}", null))
+        }
         selectedProjectId = target.id
-        preferences.edit { putString("project", target.id) }
+        preferences.edit {
+            if (previous != null) putString("project_stamp_$previous", previousStamp.toJson())
+            putString("project", target.id)
+            putString("stamp_template", stampTemplate.toJson())
+        }
     }
 
     private fun openPhoto(photo: Photo) {

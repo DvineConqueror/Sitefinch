@@ -374,8 +374,9 @@ class MainActivitySmokeTest {
 
         compose.onNodeWithTag("templates").performClick()
         compose.onNodeWithTag("savedStyles").performClick()
-        compose.onNodeWithText(name).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("Delete " + name).performScrollTo().performClick()
+        compose.onNode(hasTestTag("savedStamp") and hasText(name)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Options for $name").performScrollTo().performClick()
+        compose.onNodeWithText("Delete style").performClick()
         compose.onNodeWithText("Delete style").performClick()
         compose.onNodeWithTag("exploreStyles").performClick()
         compose.onNodeWithTag("exploreCategoryINSPECTION").performScrollTo().performClick()
@@ -383,6 +384,42 @@ class MainActivitySmokeTest {
         compose.onNodeWithTag("presetStyles").performScrollTo().performClick()
         compose.onNodeWithTag("templateClean").performScrollTo().performClick()
         compose.onNodeWithTag("applyTemplate").performClick()
+    }
+
+    @Test
+    fun captureTemplatesFollowProjectsAndAppearancePersists() {
+        val suffix = SystemClock.elapsedRealtime()
+        val first = "A field project $suffix"
+        val second = "B field project $suffix"
+        compose.onNodeWithTag("projectPicker").performClick()
+        createProject(first)
+        compose.onNodeWithTag("templates").performClick()
+        compose.onNodeWithTag("templateClock").performScrollTo().performClick()
+        compose.onNodeWithTag("applyTemplate").performClick()
+        compose.onNode(hasTestTag("templates") and hasText("Time & place")).assertIsDisplayed()
+
+        compose.onNodeWithTag("projectPicker").performClick()
+        createProject(second)
+        compose.onNode(hasTestTag("templates") and hasText("Clean photo")).assertIsDisplayed()
+        compose.onNodeWithTag("projectPicker").performClick()
+        compose.onNodeWithText(first).performClick()
+        compose.onNode(hasTestTag("templates") and hasText("Time & place")).assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("Photo settings").performClick()
+        compose.onNodeWithText("Dark").performClick()
+        compose.onNodeWithText("Harbor blue").performClick()
+        captureScreenshot("smoke-appearance-dark.png")
+        compose.onNodeWithContentDescription("Close settings").performClick()
+        compose.activityRule.scenario.recreate()
+        compose.onNode(hasTestTag("templates") and hasText("Time & place")).assertIsDisplayed()
+
+        val preferences = compose.activity.getSharedPreferences("camera", android.content.Context.MODE_PRIVATE)
+        assertEquals("DARK", preferences.getString("appearance", null))
+        assertEquals("HARBOR", preferences.getString("palette", null))
+        compose.onNodeWithContentDescription("Photo settings").performClick()
+        compose.onNodeWithText("Device").performClick()
+        compose.onNodeWithText("Finch green").performClick()
+        compose.onNodeWithContentDescription("Close settings").performClick()
     }
 
     @Test

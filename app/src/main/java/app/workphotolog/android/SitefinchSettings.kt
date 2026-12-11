@@ -1,21 +1,37 @@
 package app.workphotolog.android
 
+import android.os.Build
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +40,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -32,6 +52,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SitefinchSettings(model: WorkPhotoModel, visible: Boolean, onClose: () -> Unit) {
     val context = LocalContext.current
@@ -99,14 +120,27 @@ internal fun SitefinchSettings(model: WorkPhotoModel, visible: Boolean, onClose:
     }
 
     if (visible && available == null) {
-        AlertDialog(
+        ModalBottomSheet(
             onDismissRequest = onClose,
-            title = { Text("Sitefinch settings") },
-            text = {
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Settings", Modifier.weight(1f).semantics { heading() },
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
+                    IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close settings") }
+                }
                 Column(
-                    Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().heightIn(max = 590.dp).verticalScroll(rememberScrollState())
+                        .padding(top = 8.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    SettingsHeading("Appearance")
+                    AppearanceChoices(model)
+                    HorizontalDivider()
+                    SettingsHeading("Capture")
                     ToggleRow(
                         "Save photos to Gallery",
                         "Saves the photo with its selected stamp. Clean photo saves the original.",
@@ -120,10 +154,10 @@ internal fun SitefinchSettings(model: WorkPhotoModel, visible: Boolean, onClose:
                         model::updateIncludeCodeInGallery,
                     )
                     HorizontalDivider()
-                    Text("Library backup", style = MaterialTheme.typography.titleMedium)
+                    SettingsHeading("Library backup")
                     Text("Save your projects, captures and styles to a ZIP. Restore merges them into this library.",
                         style = MaterialTheme.typography.bodyMedium)
-                    Column {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         TextButton(enabled = !model.captureLocked, onClick = {
                             backup.launch("Sitefinch-${LocalDate.now()}.zip")
                         }) { Text("Create backup") }
@@ -132,7 +166,7 @@ internal fun SitefinchSettings(model: WorkPhotoModel, visible: Boolean, onClose:
                         }) { Text("Restore backup") }
                     }
                     HorizontalDivider()
-                    Text("App updates", style = MaterialTheme.typography.titleMedium)
+                    SettingsHeading("App updates")
                     Text("Installed version ${updater.installedVersion}", style = MaterialTheme.typography.bodyMedium)
                     if (updater.updatesSupported) {
                         TextButton(enabled = !checking && progress == null, onClick = { check(manual = true) }) {
@@ -144,9 +178,8 @@ internal fun SitefinchSettings(model: WorkPhotoModel, visible: Boolean, onClose:
                     }
                     status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 }
-            },
-            confirmButton = { TextButton(onClick = onClose) { Text("Done") } },
-        )
+            }
+        }
     }
 
     val release = available ?: return
@@ -199,4 +232,45 @@ internal fun SitefinchSettings(model: WorkPhotoModel, visible: Boolean, onClose:
         },
         dismissButton = { TextButton(enabled = progress == null, onClick = ::dismiss) { Text("Later") } },
     )
+}
+
+@Composable
+private fun SettingsHeading(title: String) {
+    Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+}
+
+@Composable
+private fun AppearanceChoices(model: WorkPhotoModel) {
+    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (mode in AppAppearance.entries) {
+            FilterChip(
+                selected = model.appearance == mode,
+                onClick = { model.setAppearance(mode) },
+                label = { Text(mode.label) },
+                leadingIcon = if (model.appearance == mode) ({
+                    Icon(Icons.Outlined.Check, null, Modifier.size(18.dp))
+                }) else null,
+            )
+        }
+    }
+    Text("Color theme", style = MaterialTheme.typography.labelLarge)
+    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (palette in AppPalette.entries) {
+            if (palette == AppPalette.WALLPAPER && Build.VERSION.SDK_INT < 31) continue
+            FilterChip(
+                selected = model.palette == palette,
+                onClick = { model.setPalette(palette) },
+                label = { Text(palette.label) },
+                leadingIcon = {
+                    Icon(
+                        if (model.palette == palette) Icons.Outlined.Check else Icons.Outlined.Palette,
+                        null, Modifier.size(18.dp),
+                        tint = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
+                            palette.sample ?: MaterialTheme.colorScheme.primary
+                        } else MaterialTheme.colorScheme.onSurface,
+                    )
+                },
+            )
+        }
+    }
 }

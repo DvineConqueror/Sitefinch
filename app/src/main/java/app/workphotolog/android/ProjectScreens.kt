@@ -24,6 +24,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Collections
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,7 +45,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,7 +62,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
@@ -95,36 +95,12 @@ fun ProjectsScreen(model: WorkPhotoModel, projects: List<Project>) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            TextButton(onClick = { creating = !creating }, enabled = !model.busy) {
-                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(20.dp))
-                Text("New project", Modifier.padding(start = 6.dp))
+            FilledTonalButton(onClick = { creating = !creating }, enabled = !model.busy) {
+                if (!creating) Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(20.dp))
+                Text(if (creating) "Cancel" else "New project", Modifier.padding(start = if (creating) 0.dp else 6.dp))
             }
         }
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
-            if (model.draft == null) item {
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                ) {
-                    Row(
-                        Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Your workspace", style = MaterialTheme.typography.headlineSmall)
-                            Text(
-                                "${projects.size} " + if (projects.size == 1) "project on this device" else "projects on this device",
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
-                        }
-                        Image(painterResource(R.drawable.sitefinch_pip), null, Modifier.size(56.dp, 72.dp))
-                    }
-                }
-            }
             if (creating) item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 16.dp)) {
                     OutlinedTextField(
@@ -156,6 +132,14 @@ fun ProjectsScreen(model: WorkPhotoModel, projects: List<Project>) {
                     )
                 }
             }
+            if (projects.isNotEmpty()) item {
+                Text(
+                    if (projects.size == 1) "1 project on this device" else "${projects.size} projects on this device",
+                    modifier = Modifier.padding(top = 16.dp, bottom = 8.dp).semantics { heading() },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             items(projects, key = { it.id }) { project ->
                 HorizontalDivider()
                 ListItem(
@@ -173,7 +157,9 @@ fun ProjectsScreen(model: WorkPhotoModel, projects: List<Project>) {
                             Icon(Icons.Outlined.Collections, contentDescription = "Open ${project.name} album")
                         }
                     }) else null,
-                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
+                    colors = ListItemDefaults.colors(containerColor = if (project.id == selected) {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    } else MaterialTheme.colorScheme.surface),
                     modifier = Modifier.clickable(enabled = !model.busy) { model.selectProject(project) },
                 )
             }
@@ -291,6 +277,7 @@ fun ReviewScreen(model: WorkPhotoModel, draft: CaptureDraft, project: Project?) 
             library = model.stampLibrary,
             onSaveTemplate = model::saveStamp,
             onDeleteTemplate = model::deleteStamp,
+            libraryModel = model,
             preview = StampPreview(
                 image, project?.name ?: "Project", draft.note, draft.takenAtMillis, draft.utcOffsetMinutes, draft.location,
                 headingDegrees = draft.headingDegrees,
@@ -310,14 +297,15 @@ fun AlbumScreen(model: WorkPhotoModel, project: Project) {
             emit(emptyList())
         }
     }
-    val photos by flow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val loaded: List<Photo>? by flow.collectAsStateWithLifecycle(initialValue = null)
+    val photos = loaded.orEmpty()
     val photoCount = photos.count { !it.isVideo }
     val clipCount = photos.size - photoCount
     var showShare by rememberSaveable(project.id) { mutableStateOf(false) }
     var includeLocation by rememberSaveable(project.id) { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
-        Row(
+        if (photos.isNotEmpty()) Row(
             Modifier.fillMaxWidth().padding(vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
@@ -326,8 +314,8 @@ fun AlbumScreen(model: WorkPhotoModel, project: Project) {
                 add("$photoCount " + if (photoCount == 1) "photo" else "photos")
                 if (clipCount > 0) add("$clipCount " + if (clipCount == 1) "clip" else "clips")
             }.joinToString(" · ")
-            Text(countLabel, style = MaterialTheme.typography.titleSmall)
-            TextButton(
+            Text(countLabel, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            FilledTonalButton(
                 onClick = {
                     includeLocation = false
                     showShare = true
@@ -355,8 +343,12 @@ fun AlbumScreen(model: WorkPhotoModel, project: Project) {
                             loadingFailed = false
                             attempt++
                         }) { Text("Retry album") }
+                    } else if (loaded == null) {
+                        CircularProgressIndicator(Modifier.size(24.dp))
+                        Text("Opening album", style = MaterialTheme.typography.bodyMedium)
                     } else {
                         Text("No captures in this project", style = MaterialTheme.typography.titleMedium)
+                        Text("Photos and clips appear here after you capture them.", style = MaterialTheme.typography.bodyMedium)
                         Button(onClick = model::openCamera, enabled = !model.busy) { Text("Open camera") }
                     }
                 }
@@ -376,6 +368,7 @@ fun AlbumScreen(model: WorkPhotoModel, project: Project) {
                         leadingContent = {
                             MediaThumbnail(model.repository.originalFile(photo), photo.isVideo, Modifier.size(62.dp))
                         },
+                        trailingContent = { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null) },
                         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
                         modifier = Modifier.clickable(enabled = !model.busy) { model.showPhoto(photo) },
                     )
@@ -522,6 +515,7 @@ fun PhotoDetailsScreen(model: WorkPhotoModel, photo: Photo, project: Project?) {
             library = model.stampLibrary,
             onSaveTemplate = model::saveStamp,
             onDeleteTemplate = model::deleteStamp,
+            libraryModel = model,
             preview = StampPreview(
                 image, projectName, photo.note, photo.takenAtMillis, photo.utcOffsetMinutes, photo.location,
                 photoCode = photo.id.takeIf { showLocalCode },

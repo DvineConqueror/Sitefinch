@@ -15,6 +15,7 @@ import android.util.Rational
 import android.view.OrientationEventListener
 import android.view.Surface
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -72,23 +73,25 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface as MaterialSurface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -139,52 +142,19 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            WorkPhotoTheme { WorkPhotoApp() }
+            val model: WorkPhotoModel = viewModel()
+            val dark = when (model.appearance) {
+                AppAppearance.DEVICE -> isSystemInDarkTheme()
+                AppAppearance.LIGHT -> false
+                AppAppearance.DARK -> true
+            }
+            SideEffect {
+                val bars = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }
+                enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+            }
+            WorkPhotoTheme(dark, model.palette) { WorkPhotoApp(model) }
         }
     }
-}
-
-private val DayColors = lightColorScheme(
-    primary = Color(0xff284e39),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xffdcebd5),
-    onPrimaryContainer = Color(0xff163223),
-    secondaryContainer = Color(0xffe4ebd9),
-    onSecondaryContainer = Color(0xff243821),
-    surface = Color(0xfff8f5ec),
-    onSurface = Color(0xff202a22),
-    surfaceVariant = Color(0xffe4e7d8),
-    onSurfaceVariant = Color(0xff424739),
-    outline = Color(0xff727766),
-    outlineVariant = Color(0xffc5cbba),
-    background = Color(0xfff8f5ec),
-    onBackground = Color(0xff22251b),
-    surfaceContainer = Color(0xffebeee0),
-    surfaceContainerHighest = Color(0xffe4e7d8),
-)
-
-private val NightColors = darkColorScheme(
-    primary = Color(0xffc0d692),
-    onPrimary = Color(0xff273810),
-    primaryContainer = Color(0xff374d20),
-    onPrimaryContainer = Color(0xffe0efbf),
-    secondaryContainer = Color(0xff3d4d36),
-    onSecondaryContainer = Color(0xffe3eedb),
-    surface = Color(0xff1d2118),
-    onSurface = Color(0xffeef0e7),
-    surfaceVariant = Color(0xff404638),
-    onSurfaceVariant = Color(0xffc5ccba),
-    outline = Color(0xff8d9684),
-    outlineVariant = Color(0xff535b4c),
-    background = Color(0xff1d2118),
-    onBackground = Color(0xffeef0e7),
-    surfaceContainer = Color(0xff282d22),
-    surfaceContainerHighest = Color(0xff404638),
-)
-
-@Composable
-private fun WorkPhotoTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) NightColors else DayColors, content = content)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -424,13 +394,13 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
             ) {
                 Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(20.dp))
                 Text(
-                    project?.name ?: "Projects",
+                    project?.name ?: "Choose project",
                     modifier = Modifier.padding(start = 8.dp),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            TextButton(
+            FilledTonalButton(
                 onClick = { showAddress = true },
                 enabled = canConfigure,
                 contentPadding = PaddingValues(horizontal = 10.dp),
@@ -441,7 +411,7 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                 )
                 Text(
                     when {
-                        activeLocation && previewFix == null -> "Finding location…"
+                        activeLocation && previewFix == null -> "Locating…"
                         activeLocation -> "Location on"
                         else -> "Location off"
                     },
@@ -508,26 +478,15 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                             frame,
                         )
                         if (canConfigure) {
-                            MaterialSurface(
+                            PreviewTool(
+                                Icons.Outlined.Tune, "Edit active stamp", enabled = true,
+                                modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
                                 onClick = {
                                     studioImage = bound.view.stampBackdrop()
                                     openStampEditor = true
                                     showTemplates = true
                                 },
-                                modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
-                                shape = CircleShape,
-                                color = Color(0xcc20271d),
-                                contentColor = Color.White,
-                            ) {
-                                Row(
-                                    Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(Icons.Outlined.Tune, null, Modifier.size(18.dp))
-                                    Text("Edit stamp", style = MaterialTheme.typography.labelLarge)
-                                }
-                            }
+                            )
                         }
                     }
                     Row(
@@ -662,6 +621,7 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                 onClick = { project?.let(model::openAlbum) },
                 enabled = project != null && canConfigure,
                 modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 4.dp),
             ) {
                 if (recent != null) {
                     val item = recent ?: return@TextButton
@@ -722,13 +682,18 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                 },
                 enabled = !model.busy && !model.recordingFinishing,
                 modifier = Modifier.weight(1f).testTag("templates"),
+                contentPadding = PaddingValues(horizontal = 4.dp),
             ) {
                 val label = when {
                     status?.paused == true -> "Resume"
                     status != null -> "Pause"
                     else -> "Templates"
                 }
-                CameraControl(label) {
+                val activeName = remember(model.stampLibrary, template) {
+                    model.stampLibrary.entries.firstOrNull { it.value == template }?.key
+                        ?: template.displayName ?: "Clean photo"
+                }
+                CameraControl(label, activeName.takeIf { status == null }) {
                     val icon = when {
                         status?.paused == true -> Icons.Outlined.PlayArrow
                         status != null -> Icons.Outlined.Pause
@@ -740,23 +705,26 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
         }
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.Center,
         ) {
-            CaptureMode.entries.forEach { option ->
-                FilterChip(
-                    selected = mode == option,
-                    onClick = {
-                        if (mode != option) {
-                            session = null
-                            bindFailed = false
-                            torchOn = false
-                            model.setCaptureMode(option)
-                        }
-                    },
-                    label = { Text(if (option == CaptureMode.PHOTO) "Photo" else "Video") },
-                    enabled = canConfigure,
-                    modifier = Modifier.testTag(if (option == CaptureMode.PHOTO) "photoMode" else "videoMode"),
-                )
+            SingleChoiceSegmentedButtonRow {
+                CaptureMode.entries.forEachIndexed { index, option ->
+                    SegmentedButton(
+                        selected = mode == option,
+                        onClick = {
+                            if (mode != option) {
+                                session = null
+                                bindFailed = false
+                                torchOn = false
+                                model.setCaptureMode(option)
+                            }
+                        },
+                        label = { Text(if (option == CaptureMode.PHOTO) "Photo" else "Video") },
+                        shape = SegmentedButtonDefaults.itemShape(index, CaptureMode.entries.size),
+                        enabled = canConfigure,
+                        modifier = Modifier.testTag(if (option == CaptureMode.PHOTO) "photoMode" else "videoMode"),
+                    )
+                }
             }
         }
     }
@@ -773,6 +741,7 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
             library = model.stampLibrary,
             onSaveTemplate = model::saveStamp,
             onDeleteTemplate = model::deleteStamp,
+            libraryModel = model,
             preview = project?.let {
                 val instant = remember { Instant.now() }
                 StampPreview(
@@ -867,8 +836,14 @@ private fun LiveStamp(
 }
 
 @Composable
-private fun PreviewTool(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
-    IconButton(onClick, enabled = enabled, modifier = Modifier.background(Color(0xcc20271d), CircleShape)) {
+private fun PreviewTool(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    IconButton(onClick, enabled = enabled, modifier = modifier.background(Color(0xcc20271d), CircleShape)) {
         Icon(icon, label, tint = Color.White)
     }
 }
@@ -918,10 +893,17 @@ private fun PhotoRatioControl(
 }
 
 @Composable
-private fun CameraControl(label: String, icon: @Composable () -> Unit) {
+private fun CameraControl(label: String, detail: String? = null, icon: @Composable () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         icon()
         Text(label, modifier = Modifier.padding(top = 4.dp), textAlign = TextAlign.Center)
+        detail?.let {
+            Text(
+                it, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

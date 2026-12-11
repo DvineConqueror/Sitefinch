@@ -12,6 +12,10 @@ Android camera for documenting work by project. Capture photos and clips offline
 
 **Templates → Explore** includes offline starting points for shipping, attendance, security, inspection, retail, and other field work. Pick a template to use as-is or customize it before applying.
 
+**Templates → Saved** can share or save a template file. Use a template's options for a single style, or choose **Export all**. Template names, layouts, and logos travel in the file. Enable **Include saved text** to also share text such as addresses and contact details. On the receiving device, open **Import file**, review the names, and confirm. Import skips identical copies and adds a numbered copy when the same name has a different style. Template files work offline and contain no captures.
+
+Sitefinch remembers the active stamp for each project. New projects start with Clean photo. In **Settings → Appearance**, choose Device, Light, or Dark and a color theme. Wallpaper colors are available on Android 12 and later.
+
 Every stamp control is available without a subscription. Media carries no Sitefinch watermark. Records and saved styles live on this device. Open **Sitefinch settings → Library backup** to create a ZIP in a folder you choose. Restore merges its projects, originals, and saved styles into the current library. Keep a copy outside the device if you need to recover after losing it. The ZIP includes recorded location and is unencrypted.
 
 Map, coordinates, and altitude use the recorded location when available. Street maps are available online from [OpenStreetMap](https://www.openstreetmap.org/copyright), with bundled street detail around Dagupan and Mangaldan and a regional map for offline use elsewhere. OpenStreetMap receives tile requests for the displayed area. To keep map rendering offline, turn off **Online street maps** in the template's **Capture details**. Compass uses the device’s magnetic heading. Weather is entered manually.
