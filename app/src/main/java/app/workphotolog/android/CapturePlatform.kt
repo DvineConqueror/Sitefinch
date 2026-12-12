@@ -15,7 +15,6 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.location.Location
 import android.location.LocationManager
-import android.os.CancellationSignal
 import android.os.SystemClock
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -27,6 +26,8 @@ import androidx.core.content.FileProvider
 import androidx.core.graphics.withScale
 import androidx.core.graphics.withTranslation
 import androidx.core.location.LocationManagerCompat
+import androidx.core.location.LocationListenerCompat
+import androidx.core.location.LocationRequestCompat
 import java.io.File
 import java.io.IOException
 import java.time.Instant
@@ -40,9 +41,10 @@ import kotlin.coroutines.resumeWithException
 import kotlin.math.roundToInt
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.firstOrNull
 
 fun Context.hasPermission(permission: String): Boolean =
     ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
@@ -72,69 +74,47 @@ suspend fun ImageCapture.captureFile(file: File, executor: Executor) =
         )
     }
 
-private const val MAX_LOCATION_AGE_MILLIS = 60_000L
+internal const val MAX_LOCATION_AGE_MILLIS = 60_000L
+
+internal suspend fun currentFix(context: Context, timeoutMillis: Long = 4_000): LocationFix? {
+    val precise = context.hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+    var fallback: LocationFix? = null
+    return withTimeoutOrNull(timeoutMillis) {
+        locationFixes(context).firstOrNull { fix ->
+            fallback = fix
+            !precise || fix.precision == "precise"
+        }
+    } ?: fallback
+}
 
 @SuppressLint("MissingPermission")
-suspend fun currentFix(context: Context, timeoutMillis: Long = 4_000): LocationFix? {
+internal fun locationFixes(context: Context): Flow<LocationFix> = callbackFlow {
     val precise = context.hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)
-    if (!precise && !context.hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)) return null
-    val manager = context.getSystemService(LocationManager::class.java) ?: return null
-    if (!manager.isLocationEnabled) return null
-    val candidates = listOf("fused", LocationManager.NETWORK_PROVIDER) +
-        listOfNotNull(LocationManager.GPS_PROVIDER.takeIf { precise })
-
-    return try {
-        val available = candidates.filter { it in manager.allProviders && manager.isProviderEnabled(it) }
-        val cached = available.mapNotNull { provider ->
-            runCatching { manager.getLastKnownLocation(provider)?.toFix(precise) }.getOrNull()
-        }.minWithOrNull(compareBy({ it.precision != "precise" }, { it.ageMillis }))
-        if (cached != null && (!precise || cached.precision == "precise")) return cached
-        var approximate = cached
-        withTimeoutOrNull(timeoutMillis) {
-            coroutineScope {
-                val fixes = Channel<LocationFix?>(available.size)
-                val requests = available.map { provider ->
-                    launch {
-                        val fix = try {
-                            suspendCancellableCoroutine<LocationFix?> { continuation ->
-                                val cancel = CancellationSignal()
-                                continuation.invokeOnCancellation { cancel.cancel() }
-                                LocationManagerCompat.getCurrentLocation(
-                                    manager, provider, cancel, ContextCompat.getMainExecutor(context),
-                                ) { location ->
-                                    if (continuation.isActive) continuation.resume(location?.toFix(precise))
-                                }
-                            }
-                        } catch (_: SecurityException) {
-                            null
-                        } catch (_: IllegalArgumentException) {
-                            null
-                        }
-                        fixes.send(fix)
-                    }
-                }
-                try {
-                    repeat(available.size) {
-                        val fix = fixes.receive()
-                        if (fix != null) {
-                            if (!precise || fix.precision == "precise") return@coroutineScope fix
-                            if (approximate == null || fix.ageMillis < checkNotNull(approximate).ageMillis) {
-                                approximate = fix
-                            }
-                        }
-                    }
-                    approximate
-                } finally {
-                    requests.forEach { it.cancel() }
-                    fixes.cancel()
-                }
-            }
-        } ?: approximate
-    } catch (_: SecurityException) {
-        null
-    } catch (_: IllegalArgumentException) {
-        null
+    val manager = context.getSystemService(LocationManager::class.java)
+    if (!context.hasLocationPermission() || manager == null || !manager.isLocationEnabled) {
+        close()
+        return@callbackFlow
     }
+
+    val candidates = listOf("fused", LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+    val available = candidates.filter { provider ->
+        runCatching { provider in manager.allProviders && manager.isProviderEnabled(provider) }.getOrDefault(false)
+    }
+    val cached = available.mapNotNull { provider ->
+        runCatching { manager.getLastKnownLocation(provider)?.toFix(precise) }.getOrNull()
+    }.minWithOrNull(compareBy({ it.precision != "precise" }, { it.ageMillis }))
+    cached?.let { trySend(it) }
+
+    val listener = LocationListenerCompat { location -> location.toFix(precise)?.let { trySend(it) } }
+    val executor = ContextCompat.getMainExecutor(context)
+    val request = LocationRequestCompat.Builder(10_000L).setMinUpdateIntervalMillis(2_000L).build()
+    val subscribed = available.map { provider ->
+        runCatching {
+            LocationManagerCompat.requestLocationUpdates(manager, provider, request, executor, listener)
+        }.isSuccess
+    }.any { it }
+    if (!subscribed) close()
+    awaitClose { LocationManagerCompat.removeUpdates(manager, listener) }
 }
 
 private fun Location.toFix(finePermission: Boolean): LocationFix? {

@@ -99,11 +99,14 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOf
 
@@ -113,22 +116,33 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val model: WorkPhotoModel = viewModel()
-            val dark = when (model.appearance) {
+            var frontFacing by rememberSaveable { mutableStateOf(false) }
+            var frontOnlyCamera by remember { mutableStateOf(false) }
+            val preferredDark = when (model.appearance) {
                 AppAppearance.DEVICE -> isSystemInDarkTheme()
                 AppAppearance.LIGHT -> false
                 AppAppearance.DARK -> true
             }
+            val dark = preferredDark || (model.page == Page.CAMERA && (frontFacing || frontOnlyCamera))
             SideEffect {
                 val bars = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             }
-            WorkPhotoTheme(dark, model.palette) { WorkPhotoApp(model) }
+            WorkPhotoTheme(dark, model.palette) {
+                WorkPhotoApp(model, frontFacing, onChangeLens = { frontFacing = it },
+                    onFrontOnlyCamera = { frontOnlyCamera = it })
+            }
         }
     }
 }
 
 @Composable
-private fun WorkPhotoApp(model: WorkPhotoModel = viewModel()) {
+private fun WorkPhotoApp(
+    model: WorkPhotoModel,
+    frontFacing: Boolean,
+    onChangeLens: (Boolean) -> Unit,
+    onFrontOnlyCamera: (Boolean) -> Unit,
+) {
     val context = LocalContext.current
     val projects by model.projects.collectAsStateWithLifecycle()
     val currentProject = projects.firstOrNull { it.id == model.selectedProjectId } ?: projects.firstOrNull()
@@ -189,7 +203,7 @@ private fun WorkPhotoApp(model: WorkPhotoModel = viewModel()) {
         FinchRule()
         Box(Modifier.fillMaxWidth().weight(1f)) {
             when (model.page) {
-                Page.CAMERA -> CameraPage(model, currentProject)
+                Page.CAMERA -> CameraPage(model, currentProject, frontFacing, onChangeLens, onFrontOnlyCamera)
                 Page.REVIEW -> model.draft?.let { ReviewScreen(model, it, currentProject) }
                 Page.PROJECTS -> ProjectsScreen(model, projects)
                 Page.ALBUM -> currentProject?.let { AlbumScreen(model, it) }
@@ -224,7 +238,13 @@ private fun WorkPhotoApp(model: WorkPhotoModel = viewModel()) {
 }
 
 @Composable
-private fun CameraPage(model: WorkPhotoModel, project: Project?) {
+private fun CameraPage(
+    model: WorkPhotoModel,
+    project: Project?,
+    frontFacing: Boolean,
+    onChangeLens: (Boolean) -> Unit,
+    onFrontOnlyCamera: (Boolean) -> Unit,
+) {
     val activity = LocalActivity.current ?: return
     val lifecycle = LocalLifecycleOwner.current
     var cameraGranted by remember { mutableStateOf(activity.hasPermission(Manifest.permission.CAMERA)) }
@@ -236,7 +256,6 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
     var recordAudio by rememberSaveable { mutableStateOf(false) }
     var askedForAudio by rememberSaveable { mutableStateOf(false) }
     var session by remember { mutableStateOf<BoundCamera?>(null) }
-    var frontFacing by rememberSaveable { mutableStateOf(false) }
     var showTemplates by rememberSaveable { mutableStateOf(false) }
     var showAddress by rememberSaveable { mutableStateOf(false) }
     var showNote by rememberSaveable { mutableStateOf(false) }
@@ -268,24 +287,50 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
         template.showCoordinates || template.showMap || template.showAltitude ||
             (template.showAddress && template.address.isBlank() && template.addressParts.isNotEmpty())
         )
-    val missingStampLocation = stampUsesLocation && !activeLocation
     val lensFacing = session?.camera?.cameraInfo?.lensFacing
     val heading = rememberCaptureHeading(
         cameraGranted && (template.showCompass || showTemplates),
         frontFacing = lensFacing?.let { it == CameraSelector.LENS_FACING_FRONT } ?: frontFacing,
     )
     val needsAddress = activeLocation && (showTemplates || showAddress || (template.preset != null && template.showAddress))
-    val showLocationPreview = activeLocation
     var locationRefresh by remember { mutableIntStateOf(0) }
-    val viewfinderSample by produceState<Pair<LocationFix, Long>?>(null, showLocationPreview, locationRefresh) {
+    var locationTimedOut by remember { mutableStateOf(false) }
+    val viewfinderSample by produceState<Pair<LocationFix, Long>?>(null, activeLocation, locationRefresh) {
         value = null
-        while (showLocationPreview) {
-            val fix = currentFix(activity, timeoutMillis = 12_000)
-            value = fix?.let { it to SystemClock.elapsedRealtime() }
-            delay(if (value == null) 1_500 else 15_000)
+        locationTimedOut = false
+        if (!activeLocation) return@produceState
+        lifecycle.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val timeout = launch {
+                delay(12_000)
+                if (value == null) locationTimedOut = true
+            }
+            var expiry: Job? = null
+            try {
+                locationFixes(activity).collect { fix ->
+                    val now = SystemClock.elapsedRealtime()
+                    val existing = value
+                    if (fix.precision != "precise" && existing?.first?.precision == "precise" &&
+                        now - existing.second + existing.first.ageMillis < MAX_LOCATION_AGE_MILLIS
+                    ) return@collect
+                    value = fix to now
+                    locationTimedOut = false
+                    expiry?.cancel()
+                    expiry = launch {
+                        delay(MAX_LOCATION_AGE_MILLIS - fix.ageMillis)
+                        value = null
+                        locationTimedOut = true
+                    }
+                }
+                if (value == null) locationTimedOut = true
+            } finally {
+                timeout.cancel()
+                expiry?.cancel()
+                value = null
+            }
         }
     }
-    val previewFix = viewfinderSample?.first.takeIf { showLocationPreview }
+    val previewFix = viewfinderSample?.first.takeIf { activeLocation }
+    val missingStampLocation = stampUsesLocation && (!activeLocation || locationTimedOut)
     val addressFix = previewFix.takeIf { needsAddress }
     val addressSample by produceState<Pair<LocationFix, Map<AddressPart, String>>?>(
         null, addressFix?.latitude, addressFix?.longitude, addressFix?.precision,
@@ -402,6 +447,7 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                 FinchText(
                     when {
                         missingStampLocation -> "Stamp missing location"
+                        activeLocation && locationTimedOut -> "No location fix"
                         activeLocation && previewFix == null -> "Locating…"
                         activeLocation -> "Location on"
                         else -> "Location off"
@@ -428,7 +474,13 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                     key(photoRatio.takeIf { mode == CaptureMode.PHOTO }) {
                         CameraPreview(
                             retry, mode, frontFacing, frame,
-                            onBound = { session = it },
+                        onBound = { bound ->
+                            session = bound
+                            if (bound != null) {
+                                onFrontOnlyCamera(!bound.canFlip &&
+                                    bound.camera.cameraInfo.lensFacing == CameraSelector.LENS_FACING_FRONT)
+                            }
+                        },
                             onError = {
                                 session = null
                                 bindFailed = true
@@ -496,7 +548,7 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                                 PreviewTool(R.drawable.lucide_switch_camera, "Switch camera", canConfigure) {
                                     session = null
                                     torchOn = false
-                                    frontFacing = !frontFacing
+                                    onChangeLens(!frontFacing)
                                 }
                             }
                             PreviewTool(
@@ -776,8 +828,11 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                 .displayAddress(includeRecorded = true),
             gpsEnabled = activeLocation,
             hasFix = previewFix != null,
+            addressLookupFinished = addressSample != null,
+            locationTimedOut = locationTimedOut,
             stampUsesLocation = stampUsesLocation,
             needsDeviceLocation = locationGranted && !deviceLocationEnabled,
+            onRetryGps = { locationRefresh++ },
             onToggleGps = {
                 when {
                     activeLocation -> model.setLocation(false)

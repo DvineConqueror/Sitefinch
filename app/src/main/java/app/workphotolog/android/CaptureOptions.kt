@@ -53,8 +53,11 @@ internal fun CaptureAddressDialog(
     automaticAddress: String,
     gpsEnabled: Boolean,
     hasFix: Boolean,
+    addressLookupFinished: Boolean,
+    locationTimedOut: Boolean,
     stampUsesLocation: Boolean,
     needsDeviceLocation: Boolean,
+    onRetryGps: () -> Unit,
     onToggleGps: () -> Unit,
     onSave: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -108,10 +111,17 @@ internal fun CaptureAddressDialog(
                         "You can still capture. The stamp will omit details that need your device location."
                     !gpsEnabled -> "Turn on location to fill an address from your current position."
                     automaticAddress.isNotBlank() -> "Automatic address · $automaticAddress"
+                    !hasFix && locationTimedOut ->
+                        "No position yet. Try again near a window or outside. You can also enter an address manually."
                     !hasFix -> "Finding your position…"
+                    addressLookupFinished ->
+                        "Position found. No automatic address is available yet. You can enter one manually."
                     else -> "Looking up your address. You can enter it manually if lookup is unavailable."
                 },
                     style = MaterialTheme.typography.bodySmall)
+                if (gpsEnabled && !hasFix && locationTimedOut) {
+                    FinchTextButton(onClick = onRetryGps) { FinchText("Retry location") }
+                }
                 FinchTextButton(
                     enabled = gpsEnabled && !lookingUp,
                     onClick = { lookUp(null) },
