@@ -1,6 +1,7 @@
 package app.workphotolog.android
 
 import android.Manifest
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -10,9 +11,7 @@ import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -26,6 +25,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.exifinterface.media.ExifInterface
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
@@ -179,12 +179,9 @@ class MainActivitySmokeTest {
         val name = "Stamped Gallery " + SystemClock.elapsedRealtime()
         compose.onNodeWithTag("projectPicker").performClick()
         createProject(name)
-        compose.onNodeWithTag("templates").performClick()
-        compose.onNodeWithTag("templateClock").performScrollTo().performClick()
-        compose.onNodeWithTag("editTemplate").performClick()
-        compose.onNodeWithTag("stampCaptureFields").performScrollTo().performClick()
-        compose.onNodeWithTag("stampShowPhotoCode").performScrollTo().performClick()
-        compose.onNodeWithTag("applyTemplate").performClick()
+        val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WorkPhotoModel::class.java] }
+        val stamp = starterTemplates.first { it.tag == "templateClock" }.template.copy(showPhotoCode = true)
+        compose.runOnIdle { model.applyStampTemplate(stamp) }
         try {
             waitForShutter()
             compose.onNodeWithTag("shutter").performClick()
@@ -232,11 +229,33 @@ class MainActivitySmokeTest {
                 compose.onNode(dismissPreview).performClick()
                 compose.waitForIdle()
             }
-            val templates = hasTestTag("templates") and isEnabled()
-            if (compose.onAllNodes(templates).fetchSemanticsNodes().isNotEmpty()) {
-                compose.onNodeWithTag("templates").performClick()
-                compose.onNodeWithTag("templateClean").performScrollTo().performClick()
-                compose.onNodeWithTag("applyTemplate").performClick()
+            compose.runOnIdle { model.applyStampTemplate(StampTemplate()) }
+        }
+    }
+
+    @Test
+    fun locationStatusReflectsTheStampWithoutBlockingCapture() {
+        val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WorkPhotoModel::class.java] }
+        val (previousStamp, previousLocation) = compose.runOnIdle { model.stampTemplate to model.useLocation }
+        try {
+            compose.runOnIdle {
+                model.setLocation(false)
+                model.applyStampTemplate(StampTemplate())
+            }
+            waitForShutter()
+            compose.onNodeWithText("Location off").assertIsDisplayed()
+            compose.onNodeWithText("Unable to get location").assertDoesNotExist()
+
+            compose.runOnIdle {
+                model.applyStampTemplate(StampTemplate(preset = StampPreset.SITE_VISIT, showCoordinates = true))
+            }
+            waitForShutter()
+            compose.onNodeWithText("Stamp missing location").assertIsDisplayed()
+            compose.onNodeWithText("Location off").assertDoesNotExist()
+        } finally {
+            compose.runOnIdle {
+                model.applyStampTemplate(previousStamp)
+                model.setLocation(previousLocation)
             }
         }
     }
@@ -247,8 +266,11 @@ class MainActivitySmokeTest {
         val animationScale = shell("settings get global animator_duration_scale")
         val nightMode = shell("cmd uimode night").substringAfterLast(' ').trim()
         check(nightMode in listOf("yes", "no", "auto", "custom"))
+        val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WorkPhotoModel::class.java] }
+        val previousStamp = compose.runOnIdle { model.stampTemplate }
 
         try {
+            compose.runOnIdle { model.applyStampTemplate(StampTemplate()) }
             shell("settings put system font_scale 1.5")
             shell("settings put global animator_duration_scale 0")
             shell("cmd uimode night yes")
@@ -269,6 +291,7 @@ class MainActivitySmokeTest {
             restoreSetting("system font_scale", fontScale)
             restoreSetting("global animator_duration_scale", animationScale)
             shell("cmd uimode night $nightMode")
+            compose.runOnIdle { model.applyStampTemplate(previousStamp) }
         }
     }
 
@@ -288,18 +311,33 @@ class MainActivitySmokeTest {
     }
 
     @Test
-    fun selectsATemplateAndRecordsAPlayableClip() {
+    fun recordsAPlayableLandscapeClipWithTheStampInItsSelectedCorner() {
+        val scenario = compose.activityRule.scenario
+        val previousOrientation = compose.activity.requestedOrientation
+        scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        compose.waitUntil(15_000) {
+            compose.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        }
         val name = "Video sample " + SystemClock.elapsedRealtime()
-        compose.onNodeWithTag("projectPicker").performClick()
-        createProject(name)
-        compose.onNodeWithTag("templates").performClick()
-        compose.onNodeWithTag("templateSiteVisit").performScrollTo().performClick()
-        compose.onNodeWithTag("applyTemplate").performClick()
         try {
+            compose.onNodeWithTag("projectPicker").performClick()
+            createProject(name)
+            val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WorkPhotoModel::class.java] }
+            compose.runOnIdle {
+                model.applyStampTemplate(StampTemplate(
+                    preset = StampPreset.SITE_VISIT,
+                    heading = "Clip stamp",
+                    position = StampPosition.BOTTOM_RIGHT,
+                    background = StampBackground.SOLID,
+                    primaryColorArgb = 0xffc000a0.toInt(),
+                ))
+            }
             compose.onNodeWithTag("videoMode").performClick()
             waitForShutter()
             compose.onNodeWithTag("shutter").performClick()
-            waitForText("00:01", 25_000)
+            compose.waitUntil(25_000) {
+                compose.runOnUiThread { (model.recordingStatus?.elapsedSeconds ?: 0L) >= 1L }
+            }
             compose.onNodeWithTag("shutter").performClick()
             waitForText("Review clip", 25_000)
             compose.onNodeWithTag("saveOriginal").assertIsDisplayed().performClick()
@@ -318,79 +356,29 @@ class MainActivitySmokeTest {
                     reader.setDataSource(repository.originalFile(clip).absolutePath)
                     val duration = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
                     assertTrue((duration ?: 0) > 0)
-                    val frame = checkNotNull(reader.getFrameAtTime(-1))
-                    frame.recycle()
+                    val frame = checkNotNull(reader.getFrameAtTime(500_000, MediaMetadataRetriever.OPTION_CLOSEST))
+                    try {
+                        assertTrue("Recorded clip should be landscape", frame.width > frame.height)
+                        val panel = frame.getPixel(frame.width * 9 / 10, frame.height * 9 / 10)
+                        assertTrue(
+                            "The encoded frame should show the magenta stamp in the bottom right",
+                            Color.red(panel) > 125 && Color.blue(panel) > 95 && Color.green(panel) < 70,
+                        )
+                    } finally {
+                        frame.recycle()
+                    }
                 } finally {
                     reader.release()
                 }
             }
         } finally {
-            val back = compose.onAllNodes(hasContentDescription("Back")).fetchSemanticsNodes()
-            if (back.isNotEmpty()) compose.onNode(hasContentDescription("Back")).performClick()
-            if (compose.onAllNodes(hasTestTag("templates") and isEnabled()).fetchSemanticsNodes().isNotEmpty()) {
-                compose.onNodeWithTag("templates").performClick()
-                compose.onNodeWithTag("templateClean").performClick()
-                compose.onNodeWithTag("applyTemplate").performClick()
+            scenario.onActivity {
+                val model = ViewModelProvider(it)[WorkPhotoModel::class.java]
+                model.stopVideo()
+                model.applyStampTemplate(StampTemplate())
+                it.requestedOrientation = previousOrientation
             }
         }
-    }
-
-    @Test
-    fun customStampCanBeSavedAndReused() {
-        val name = "Survey " + SystemClock.elapsedRealtime()
-        compose.onNodeWithTag("templates").performClick()
-        compose.onNodeWithTag("templateClock").performScrollTo().performClick()
-        compose.onNodeWithTag("editTemplate").performClick()
-        compose.onNodeWithTag("stampShowTitle").performClick()
-        compose.onNodeWithTag("stampEditorSTYLE").performClick()
-        compose.onNodeWithTag("stampLayoutPLAIN").performScrollTo().performClick()
-        compose.onNodeWithTag("stampBackgroundNONE").performScrollTo().performClick()
-        compose.onNodeWithTag("stampLargeClock").performScrollTo().performClick()
-        compose.onNodeWithTag("stampTypographySERIF").performScrollTo().performClick()
-        compose.onNodeWithTag("stampSizeLARGE").performScrollTo().performClick()
-        val dragCanvas = hasTestTag("stampDragCanvas")
-        if (compose.onAllNodes(dragCanvas and hasAnyAncestor(hasScrollAction())).fetchSemanticsNodes().isNotEmpty()) {
-            compose.onNode(dragCanvas).performScrollTo()
-        }
-        for (startX in listOf(0.17f, 0.37f, 0.46f)) {
-            compose.onNodeWithTag("stampDragCanvas").performTouchInput {
-                down(Offset(width * startX, height * 0.85f))
-                moveBy(Offset(0f, -height * 0.13f))
-                moveBy(Offset(0f, -height * 0.20f))
-                up()
-            }
-        }
-        captureScreenshot("smoke-stamp-customization.png")
-        compose.onNodeWithTag("saveTemplateStyle").performClick()
-        compose.onNodeWithTag("styleName").performTextInput(name)
-        compose.onNodeWithText("Save", ignoreCase = false).performClick()
-        compose.onNodeWithTag("applyTemplate").performClick()
-
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val preferences = context.getSharedPreferences("camera", android.content.Context.MODE_PRIVATE)
-        val library = org.json.JSONObject(checkNotNull(preferences.getString("stamp_library", null)))
-        val saved = StampTemplate.fromJson(library.getString(name))
-        assertEquals("Time & place", saved.heading)
-        assertEquals(StampLayout.PLAIN, saved.layout)
-        assertEquals(StampBackground.NONE, saved.background)
-        assertEquals(StampSize.LARGE, saved.size)
-        assertEquals(StampTypography.SERIF, saved.typography)
-        assertTrue(saved.usesLargeClock)
-        assertTrue(saved.stampOffset.y < -0.10f)
-        assertTrue(!saved.showTitle)
-
-        compose.onNodeWithTag("templates").performClick()
-        compose.onNodeWithTag("savedStyles").performClick()
-        compose.onNode(hasTestTag("savedStamp") and hasText(name)).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("Options for $name").performScrollTo().performClick()
-        compose.onNodeWithText("Delete style").performClick()
-        compose.onNodeWithText("Delete style").performClick()
-        compose.onNodeWithTag("exploreStyles").performClick()
-        compose.onNodeWithTag("exploreCategoryINSPECTION").performScrollTo().performClick()
-        compose.onNodeWithTag("exploreHazard").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("presetStyles").performScrollTo().performClick()
-        compose.onNodeWithTag("templateClean").performScrollTo().performClick()
-        compose.onNodeWithTag("applyTemplate").performClick()
     }
 
     @Test
@@ -427,29 +415,6 @@ class MainActivitySmokeTest {
         compose.onNodeWithText("Device").performClick()
         compose.onNodeWithText("Finch green").performClick()
         compose.onNodeWithContentDescription("Close settings").performClick()
-    }
-
-    @Test
-    fun exploreFiltersAndAppliesAReadyMadeTemplate() {
-        compose.onNodeWithTag("templates").performClick()
-        compose.onNodeWithTag("exploreStyles").performClick()
-        compose.onNodeWithTag("exploreCategoryRETAIL").performScrollTo().performClick()
-        compose.onNodeWithTag("exploreShelfAudit").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("exploreParcel").assertDoesNotExist()
-        compose.onNodeWithTag("exploreCategorySHIPPING").performScrollTo().performClick()
-        compose.onNodeWithTag("exploreParcel").performScrollTo().performClick()
-        compose.onNodeWithTag("applyTemplate").performClick()
-        try {
-            val context = InstrumentationRegistry.getInstrumentation().targetContext
-            val preferences = context.getSharedPreferences("camera", android.content.Context.MODE_PRIVATE)
-            val applied = StampTemplate.fromJson(preferences.getString("stamp_template", null))
-            assertEquals("Parcel delivery", applied.heading)
-            assertTrue(applied.showPhotoCode)
-        } finally {
-            compose.onNodeWithTag("templates").performClick()
-            compose.onNodeWithTag("templateClean").performScrollTo().performClick()
-            compose.onNodeWithTag("applyTemplate").performClick()
-        }
     }
 
     private fun createProject(name: String) {

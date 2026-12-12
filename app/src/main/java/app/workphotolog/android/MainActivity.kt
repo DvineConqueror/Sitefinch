@@ -6,6 +6,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.location.LocationManager
 import android.os.Bundle
@@ -40,7 +42,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -72,6 +73,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -240,6 +242,14 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
     var torchOn by remember { mutableStateOf(false) }
     val status = model.recordingStatus
     val mode = model.captureMode
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    if (status != null) {
+        DisposableEffect(activity) {
+            val previousOrientation = activity.requestedOrientation
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
+            onDispose { activity.requestedOrientation = previousOrientation }
+        }
+    }
     val canConfigure = !model.captureLocked
     val canZoom = canConfigure || (status != null && !model.recordingFinishing)
     val recentFlow = remember(project?.id) {
@@ -249,8 +259,12 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
     var bindFailed by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     val activeLocation = model.useLocation && locationGranted && deviceLocationEnabled
-    val showLocationWarning = locationGranted && !deviceLocationEnabled
     val template = model.stampTemplate
+    val stampUsesLocation = template.preset != null && (
+        template.showCoordinates || template.showMap || template.showAltitude ||
+            (template.showAddress && template.address.isBlank() && template.addressParts.isNotEmpty())
+        )
+    val missingStampLocation = stampUsesLocation && !activeLocation
     val lensFacing = session?.camera?.cameraInfo?.lensFacing
     val heading = rememberCaptureHeading(
         cameraGranted && (template.showCompass || showTemplates),
@@ -367,61 +381,44 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            FinchTonalButton(
+            val locationInk = if (missingStampLocation) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant
+            FinchTextButton(
                 onClick = { showAddress = true },
                 enabled = canConfigure,
                 contentPadding = PaddingValues(horizontal = 10.dp),
+                modifier = Modifier.testTag("captureLocationStatus")
+                    .semantics { liveRegion = LiveRegionMode.Polite },
             ) {
                 FinchIcon(
                     if (activeLocation) R.drawable.lucide_map_pin else R.drawable.lucide_map_pin_off,
                     null, Modifier.size(18.dp),
+                    tint = if (canConfigure) locationInk else Color.Unspecified,
                 )
                 FinchText(
                     when {
+                        missingStampLocation -> "Stamp missing location"
                         activeLocation && previewFix == null -> "Locating…"
                         activeLocation -> "Location on"
                         else -> "Location off"
                     },
                     Modifier.padding(start = 6.dp),
+                    color = if (canConfigure) locationInk else Color.Unspecified,
                     maxLines = 1,
                 )
             }
         }
 
-        if (showLocationWarning) {
-            FinchBanner(
-                onClick = ::openDeviceLocationSettings,
-                enabled = canConfigure,
-                modifier = Modifier.fillMaxWidth().testTag("locationServicesBanner")
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.errorContainer,
-                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    FinchIcon(R.drawable.lucide_map_pin_off, contentDescription = null, modifier = Modifier.size(22.dp))
-                    Column {
-                        FinchText("Unable to get location", style = MaterialTheme.typography.titleSmall)
-                        FinchText("Please turn on Location Services", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-        }
-
-        BoxWithConstraints(
+        Box(
             modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(20.dp))
                 .background(Color(0xff22281d))
                 .cameraPinchZoom(session?.camera, canZoom),
             contentAlignment = Alignment.Center,
         ) {
             if (cameraGranted && !bindFailed) {
-                val ratio = photoRatio.landscapeRatio.takeIf { mode == CaptureMode.PHOTO }
+                val ratio = if (mode == CaptureMode.VIDEO) 16f / 9f else photoRatio.landscapeRatio
                 val frame = if (ratio == null) Modifier.fillMaxSize()
-                    else Modifier.aspectRatio(if (maxWidth > maxHeight) ratio else 1f / ratio)
+                    else Modifier.aspectRatio(if (landscape) ratio else 1f / ratio)
                 key(photoRatio.takeIf { mode == CaptureMode.PHOTO }) {
                     CameraPreview(
                         retry, mode, frontFacing, frame,
@@ -438,7 +435,9 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                 }
                 val bound = session
                 if (bound != null) {
-                    if (project != null && model.stampTemplate.preset != null) {
+                    if (status != null) {
+                        model.recordingStamp?.let { CaptureStamp(it, frame) }
+                    } else if (project != null && model.stampTemplate.preset != null) {
                         LiveStamp(
                             project.name, template.copy(recordedAddress = previewAddress), model.nextCaptureNote,
                             previewFix, heading, previewMap,
@@ -642,7 +641,6 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                     if (status != null) {
                         model.toggleVideoPause()
                     } else {
-                        studioImage = session?.view?.stampBackdrop()
                         openStampEditor = false
                         showTemplates = true
                     }
@@ -707,6 +705,7 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
             library = model.stampLibrary,
             onSaveTemplate = model::saveStamp,
             onDeleteTemplate = model::deleteStamp,
+            onCustomize = { if (studioImage == null) studioImage = session?.view?.stampBackdrop() },
             libraryModel = model,
             preview = project?.let {
                 val instant = remember { Instant.now() }
@@ -736,6 +735,8 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                 .displayAddress(includeRecorded = true),
             gpsEnabled = activeLocation,
             hasFix = previewFix != null,
+            stampUsesLocation = stampUsesLocation,
+            needsDeviceLocation = locationGranted && !deviceLocationEnabled,
             onToggleGps = {
                 when {
                     activeLocation -> model.setLocation(false)
@@ -796,6 +797,11 @@ private fun LiveStamp(
             logo = logo, headingDegrees = heading, map = map,
         )
     }
+    CaptureStamp(details, modifier)
+}
+
+@Composable
+private fun CaptureStamp(details: StampDetails, modifier: Modifier) {
     Canvas(modifier) {
         drawIntoCanvas { canvas -> drawStamp(canvas.nativeCanvas, size.width.toInt(), size.height.toInt(), details) }
     }
@@ -809,8 +815,10 @@ private fun PreviewTool(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    FinchIconButton(onClick, enabled = enabled, modifier = modifier.background(Color(0xcc20271d), CircleShape)) {
-        FinchIcon(icon, label, tint = Color.White)
+    FinchIconButton(onClick, enabled = enabled, modifier = modifier) {
+        Box(Modifier.size(38.dp).background(Color(0xcc20271d), CircleShape), contentAlignment = Alignment.Center) {
+            FinchIcon(icon, label, Modifier.size(20.dp), tint = Color.White)
+        }
     }
 }
 
@@ -862,7 +870,8 @@ private fun PhotoRatioControl(
 private fun CameraControl(label: String, detail: String? = null, icon: @Composable () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         icon()
-        FinchText(label, modifier = Modifier.padding(top = 4.dp), textAlign = TextAlign.Center)
+        FinchText(label, modifier = Modifier.padding(top = 4.dp), textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurface)
         detail?.let {
             FinchText(
                 it, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center,
@@ -927,9 +936,8 @@ private fun CameraPreview(
     }
 
     val measured = previewSize.width > 0 && previewSize.height > 0
-    val photoViewportSize = previewSize.takeIf { mode == CaptureMode.PHOTO }
     if (!measured) return
-    DisposableEffect(owner, view, photoViewportSize) {
+    DisposableEffect(owner, view, previewSize) {
         val viewportSize = previewSize
         val future = ProcessCameraProvider.getInstance(context)
         val preview = Preview.Builder().build()
@@ -951,7 +959,6 @@ private fun CameraPreview(
                     else -> Surface.ROTATION_0
                 }
                 image?.targetRotation = rotation
-                if (video != null && bound != null) video.updateRotation(rotation)
             }
         }
         val streamObserver = Observer<PreviewView.StreamState> { state ->
@@ -971,6 +978,7 @@ private fun CameraPreview(
                         CameraSelector.DEFAULT_BACK_CAMERA
                     }
                     val rotation = view.display?.rotation ?: Surface.ROTATION_0
+                    preview.targetRotation = rotation
                     image?.targetRotation = rotation
                     video?.updateRotation(rotation)
                     preview.setSurfaceProvider(view.surfaceProvider)

@@ -1,6 +1,7 @@
 package app.workphotolog.android
 
 import android.view.KeyEvent
+import android.content.Context
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -31,8 +33,10 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -135,6 +139,7 @@ class StampTemplateSheetTest {
         compose.onNodeWithTag("templateCatalogScroll").performTouchInput { swipeDown(durationMillis = 100) }
         compose.onNodeWithTag("templateClock").performScrollTo().performClick()
         compose.onNodeWithTag("editTemplate").performClick()
+        compose.onNodeWithTag("stampAddField").performScrollTo().performClick()
         compose.onNodeWithTag("stampShowTitle").performScrollTo().performClick()
         compose.onNodeWithTag("stampEditorScroll").performTouchInput { swipeDown(durationMillis = 100) }
         compose.onNodeWithTag("stampShowTitle").assertIsOff()
@@ -142,6 +147,10 @@ class StampTemplateSheetTest {
         compose.onNodeWithText("Keep editing").performClick()
         compose.onNodeWithTag("stampShowTitle").assertIsOff()
         restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithTag("stampHeading").assertDoesNotExist()
+        if (compose.onAllNodes(hasTestTag("stampShowTitle")).fetchSemanticsNodes().isEmpty()) {
+            compose.onNodeWithTag("stampAddField").performScrollTo().performClick()
+        }
         compose.onNodeWithTag("stampShowTitle").assertIsOff()
         compose.onNodeWithTag("stampEditorSTYLE").performScrollTo().performClick()
         compose.onNodeWithTag("stampEditorScroll").performTouchInput { swipeDown(durationMillis = 100) }
@@ -150,6 +159,7 @@ class StampTemplateSheetTest {
         pressBack()
         compose.onNodeWithTag("editTemplate").assertIsDisplayed()
         compose.onNodeWithTag("editTemplate").performClick()
+        compose.onNodeWithTag("stampAddField").performScrollTo().performClick()
         compose.onNodeWithTag("stampShowTitle").performScrollTo().assertIsOff()
         compose.onNodeWithContentDescription("Back to templates").performClick()
         compose.onNodeWithTag("editTemplate").assertIsDisplayed()
@@ -175,11 +185,12 @@ class StampTemplateSheetTest {
         compose.onNodeWithTag("editTemplate").performClick()
         compose.onNodeWithTag("stampEditorLAYERS").performScrollTo().performClick()
         compose.onNodeWithTag("stampSeparateLayers").performScrollTo().performClick().assertIsOn()
-        compose.onNodeWithTag("stampLayerPicker").performScrollTo().performClick()
-        compose.onNodeWithTag("stampDragGroupCLOCK").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithText("Layer: Clock").assertIsDisplayed()
+        compose.onNodeWithTag("stampDragGroupCLOCK").performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("stampDragGroupCLOCK").assertIsSelected()
         compose.onNodeWithTag("stampLayerSize").performScrollTo()
             .performSemanticsAction(SemanticsActions.SetProgress) { it(1.4f) }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("140%")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("stampLayerFontMONO").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithTag("stampLayerColorGOLD").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithTag("applyTemplate").performClick()
@@ -195,7 +206,82 @@ class StampTemplateSheetTest {
     }
 
     @Test
-    fun draggingTheTitleMovesItWithoutMovingTheClock() {
+    fun exploreFiltersAndAppliesAReadyMadeTemplate() {
+        var selected: StampTemplate? = null
+        compose.setContent {
+            MaterialTheme {
+                StampTemplateSheet(StampTemplate(), onApply = { selected = it }, onDismiss = {})
+            }
+        }
+        compose.onNodeWithTag("exploreStyles").performClick()
+        compose.onNodeWithTag("exploreCategoryRETAIL").performScrollTo().performClick()
+        compose.onNodeWithTag("exploreShelfAudit").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("exploreParcel").assertDoesNotExist()
+        compose.onNodeWithTag("exploreCategorySHIPPING").performScrollTo().performClick()
+        compose.onNodeWithTag("exploreParcel").performScrollTo().performClick()
+        compose.onNodeWithTag("applyTemplate").performClick()
+        compose.runOnIdle {
+            val applied = checkNotNull(selected)
+            assertEquals("Parcel delivery", applied.heading)
+            assertTrue(applied.showPhotoCode)
+        }
+    }
+
+    @Test
+    fun customStampCanBeSavedAndReused() {
+        val name = "Survey " + android.os.SystemClock.elapsedRealtime()
+        val original = starterTemplates.first { it.tag == "templateClock" }.template
+        var applied by mutableStateOf<StampTemplate?>(null)
+        lateinit var model: WorkPhotoModel
+        compose.setContent {
+            model = viewModel()
+            MaterialTheme {
+                applied?.let {
+                    StampTemplateSheet(it, onApply = {}, onDismiss = {}, library = model.stampLibrary)
+                } ?: StampTemplateSheet(
+                    original, onApply = { applied = it }, onDismiss = {},
+                    startEditing = true, library = model.stampLibrary, onSaveTemplate = model::saveStamp,
+                )
+            }
+        }
+        try {
+            compose.onNodeWithTag("stampShowTitle").performScrollTo().performClick()
+            compose.onNodeWithTag("stampEditorSTYLE").performClick()
+            compose.onNodeWithTag("stampLayoutPLAIN").performScrollTo().performClick()
+            compose.onNodeWithTag("stampBackgroundNONE").performScrollTo().performClick()
+            compose.onNodeWithTag("stampLargeClock").performScrollTo().performClick()
+            compose.onNodeWithTag("stampTypographySERIF").performScrollTo().performClick()
+            compose.onNodeWithTag("stampSizeLARGE").performScrollTo().performClick()
+            compose.onNodeWithTag("stampExpandPreview").performClick()
+            compose.onNodeWithText("Stamp preview").assertIsDisplayed()
+            compose.onNodeWithTag("stampExpandedSize").performSemanticsAction(SemanticsActions.SetProgress) { it(1.4f) }
+            pressBack()
+            compose.onNodeWithText("Customize stamp").assertIsDisplayed()
+            compose.onNodeWithTag("saveTemplateStyle").performClick()
+            compose.onNodeWithTag("styleName").performTextInput(name)
+            compose.onNodeWithText("Save", ignoreCase = false).performClick()
+            compose.onNodeWithTag("applyTemplate").performClick()
+
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val preferences = context.getSharedPreferences("camera", Context.MODE_PRIVATE)
+            val library = org.json.JSONObject(checkNotNull(preferences.getString("stamp_library", null)))
+            val saved = StampTemplate.fromJson(library.getString(name))
+            assertEquals(applied, saved)
+            assertEquals(StampLayout.PLAIN, saved.layout)
+            assertEquals(StampBackground.NONE, saved.background)
+            assertEquals(StampSize.LARGE, saved.size)
+            assertEquals(StampTypography.SERIF, saved.typography)
+            assertTrue(saved.usesLargeClock)
+            assertTrue(!saved.showTitle)
+            assertEquals(1.4f, saved.styleFor(StampGroup.WHOLE).scale, 0.01f)
+            compose.onNode(hasTestTag("savedStamp") and hasText(name)).performScrollTo().performClick()
+        } finally {
+            compose.runOnIdle { model.deleteStamp(name) }
+        }
+    }
+
+    @Test
+    fun onlyTheSelectedStampLayerMoves() {
         val geometry = StampPreviewGeometry()
         var template by mutableStateOf(StampTemplate(preset = StampPreset.FIELD_NOTE, layerEditing = true))
         var selected by mutableStateOf(StampGroup.WHOLE)
@@ -208,6 +294,9 @@ class StampTemplateSheetTest {
                     placement = geometry,
                     onSelectLayer = { selected = it },
                     onMove = { group, offset -> template = template.withOffset(group, offset) },
+                    onResize = { group, scale ->
+                        template = template.withLayerStyle(group, template.styleFor(group).copy(scale = scale))
+                    },
                 )
             }
         }
@@ -215,7 +304,24 @@ class StampTemplateSheetTest {
             val title = checkNotNull(geometry.groups[StampGroup.TITLE])
             Offset(title.centerX(), title.centerY())
         }
-        compose.onNodeWithTag("stampDragCanvas").performTouchInput {
+        val canvas = compose.onNodeWithTag("stampDragCanvas")
+        canvas.performTouchInput { click(start) }
+        compose.runOnIdle { assertEquals(StampGroup.TITLE, selected) }
+        val clock = compose.runOnIdle {
+            val bounds = checkNotNull(geometry.groups[StampGroup.CLOCK])
+            Offset(bounds.centerX(), bounds.centerY())
+        }
+        canvas.performTouchInput {
+            down(clock)
+            moveBy(Offset(0f, -height * 0.18f))
+            up()
+        }
+        compose.runOnIdle {
+            assertEquals(StampGroup.TITLE, selected)
+            assertEquals(StampOffset(), template.offsetFor(StampGroup.TITLE))
+            assertEquals(StampOffset(), template.offsetFor(StampGroup.CLOCK))
+        }
+        canvas.performTouchInput {
             down(start)
             moveBy(Offset(0f, -height * 0.15f))
             moveBy(Offset(0f, -height * 0.15f))
@@ -225,6 +331,34 @@ class StampTemplateSheetTest {
             assertEquals(StampGroup.TITLE, selected)
             assertTrue(template.offsetFor(StampGroup.TITLE).y < -0.10f)
             assertEquals(StampOffset(), template.offsetFor(StampGroup.CLOCK))
+        }
+        val movedTitle = compose.runOnIdle {
+            val bounds = checkNotNull(geometry.groups[StampGroup.TITLE])
+            Offset(bounds.centerX(), bounds.centerY())
+        }
+        canvas.performTouchInput {
+            pinch(
+                start0 = movedTitle - Offset(4f, 0f), end0 = movedTitle - Offset(9f, 0f),
+                start1 = movedTitle + Offset(4f, 0f), end1 = movedTitle + Offset(9f, 0f),
+            )
+        }
+        compose.runOnIdle {
+            assertTrue(template.styleFor(StampGroup.TITLE).scale > 1.2f)
+            assertEquals(1f, template.styleFor(StampGroup.CLOCK).scale)
+        }
+        val resizedTitle = compose.runOnIdle {
+            val bounds = checkNotNull(geometry.groups[StampGroup.TITLE])
+            Offset(bounds.centerX(), bounds.centerY())
+        }
+        canvas.performTouchInput {
+            pinch(
+                start0 = resizedTitle - Offset(12f, 0f), end0 = resizedTitle - Offset(2f, 0f),
+                start1 = resizedTitle + Offset(12f, 0f), end1 = resizedTitle + Offset(2f, 0f),
+            )
+        }
+        compose.runOnIdle {
+            assertEquals(0.5f, template.styleFor(StampGroup.TITLE).scale)
+            assertEquals(1f, template.styleFor(StampGroup.CLOCK).scale)
         }
     }
 

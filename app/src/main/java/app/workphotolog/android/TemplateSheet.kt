@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -64,6 +65,7 @@ fun StampTemplateSheet(
     preview: StampPreview? = null,
     startEditing: Boolean = false,
     libraryModel: WorkPhotoModel? = null,
+    onCustomize: () -> Unit = {},
 ) {
     val appliedTemplate = rememberSaveable(saver = templateSaver) { template }
     val appliedKit = remember(appliedTemplate) {
@@ -91,12 +93,19 @@ fun StampTemplateSheet(
     var removeName by rememberSaveable { mutableStateOf<String?>(null) }
     var exportName by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+    var previewExpanded by rememberSaveable { mutableStateOf(false) }
     val requestClose = {
         if (draft == appliedTemplate) onDismiss() else confirmDiscard = true
     }
 
     Dialog(
-        onDismissRequest = { if (editing) editing = false else requestClose() },
+        onDismissRequest = {
+            when {
+                editing && previewExpanded -> previewExpanded = false
+                editing -> editing = false
+                else -> requestClose()
+            }
+        },
         properties = DialogProperties(
             dismissOnClickOutside = false,
             usePlatformDefaultWidth = false,
@@ -107,7 +116,7 @@ fun StampTemplateSheet(
         val inLibrary = !editing && tab == TemplateTab.SAVED
         Box(
             Modifier.fillMaxSize()
-                .then(if (inLibrary) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier)
+                .then(if (inLibrary || editing) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier)
                 .safeDrawingPadding(),
             contentAlignment = Alignment.BottomCenter,
         ) {
@@ -126,7 +135,7 @@ fun StampTemplateSheet(
                     },
                     onDelete = { removeName = it },
                     onExport = if (libraryModel != null) ({ exportName = it }) else null,
-                    onCustomize = { editing = true },
+                    onCustomize = { onCustomize(); editing = true },
                     onApply = { onApply(draft) },
                     onClose = requestClose,
                 ) {
@@ -142,7 +151,7 @@ fun StampTemplateSheet(
             }
             Column(
                 Modifier.widthIn(max = 640.dp).fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    .then(if (editing) Modifier.fillMaxHeight() else Modifier.clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)))
                     .background(MaterialTheme.colorScheme.surface)
                     .padding(top = 8.dp)
                     .testTag("stampSheet"),
@@ -152,12 +161,13 @@ fun StampTemplateSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (editing) {
-                        FinchIconButton(onClick = { editing = false }) {
-                            FinchIcon(R.drawable.lucide_arrow_left, contentDescription = "Back to templates")
+                        FinchIconButton(onClick = { if (previewExpanded) previewExpanded = false else editing = false }) {
+                            FinchIcon(R.drawable.lucide_arrow_left,
+                                contentDescription = if (previewExpanded) "Back to editor" else "Back to templates")
                         }
                     }
                     FinchText(
-                        if (editing) "Customize stamp" else "Templates",
+                        if (editing && previewExpanded) "Stamp preview" else if (editing) "Customize stamp" else "Templates",
                         modifier = Modifier.weight(1f).semantics { heading() },
                         style = MaterialTheme.typography.headlineSmall,
                     )
@@ -168,7 +178,11 @@ fun StampTemplateSheet(
 
                 val body = Modifier.weight(1f, fill = false)
                 if (editing) {
-                    StampStudioEditor(draft, { draft = it }, body, preview)
+                    StampStudioEditor(
+                        draft, { draft = it }, Modifier.weight(1f), preview,
+                        expanded = previewExpanded, onExpand = { previewExpanded = it },
+                        onTransform = { transform -> draft = transform(draft) },
+                    )
                 } else {
                     FinchTabs(
                         items = TemplateTab.entries,
@@ -253,10 +267,10 @@ fun StampTemplateSheet(
                         FinchTonalButton(
                             onClick = { saving = true },
                             modifier = Modifier.weight(1f).testTag("saveTemplateStyle"),
-                        ) { FinchText("Save style") }
+                        ) { FinchText("Save to library") }
                     } else {
                         FinchTonalButton(
-                            onClick = { editing = true },
+                            onClick = { onCustomize(); editing = true },
                             enabled = draft.preset != null,
                             modifier = Modifier.weight(1f).testTag("editTemplate"),
                         ) {
@@ -265,7 +279,7 @@ fun StampTemplateSheet(
                         }
                     }
                     FinchButton(onClick = { onApply(draft) }, modifier = Modifier.weight(1f).testTag("applyTemplate")) {
-                        FinchText("Apply")
+                        FinchText("Use for capture")
                     }
                 }
             }

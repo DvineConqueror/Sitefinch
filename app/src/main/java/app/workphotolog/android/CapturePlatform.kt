@@ -270,14 +270,15 @@ fun drawStamp(
 
     val unit = minOf(width, height)
     val inset = unit * 0.039f
-    val padding = unit * 0.036f * template.size.scale
+    val stampScale = template.size.scale * template.styleFor(StampGroup.WHOLE).scale
+    val padding = unit * 0.036f * stampScale
     val clockLayout = template.layout == StampLayout.CLOCK
     val ticket = template.layout == StampLayout.TICKET
     val baseWidth = if (clockLayout) minOf(width * 0.72f, unit * 1.08f)
         else width * (if (width > height) 0.72f else 0.90f)
-    val cardWidth = minOf(baseWidth * template.size.scale, width - 2 * inset)
+    val cardWidth = minOf(baseWidth * stampScale, width - 2 * inset)
     val contentWidth = (cardWidth - 2 * padding).roundToInt().coerceAtLeast(1)
-    val baseFont = unit * 0.044f * template.size.scale
+    val baseFont = unit * 0.044f * stampScale
     val font = baseFont * template.textScale.boundedStampValue(0.75f, 1.5f)
     val clockFont = baseFont * template.clockScale.boundedStampValue(0.75f, 1.6f)
     val gap = font * 0.22f

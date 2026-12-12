@@ -53,6 +53,8 @@ internal fun CaptureAddressDialog(
     automaticAddress: String,
     gpsEnabled: Boolean,
     hasFix: Boolean,
+    stampUsesLocation: Boolean,
+    needsDeviceLocation: Boolean,
     onToggleGps: () -> Unit,
     onSave: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -90,13 +92,21 @@ internal fun CaptureAddressDialog(
                 modifier = Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                FinchTextButton(onClick = onToggleGps) { FinchText(if (gpsEnabled) "Turn GPS off" else "Turn GPS on") }
+                FinchTextButton(onClick = onToggleGps) {
+                    FinchText(when {
+                        gpsEnabled -> "Turn location off"
+                        needsDeviceLocation -> "Open location settings"
+                        else -> "Turn location on"
+                    })
+                }
                 FinchTextField(
                     value, { value = it.take(140) }, label = "Manual address (optional)",
                     modifier = Modifier.fillMaxWidth(), maxLines = 2,
                 )
                 FinchText(when {
-                    !gpsEnabled -> "Turn on location to fill the stamp from your current position."
+                    !gpsEnabled && stampUsesLocation ->
+                        "You can still capture. The stamp will omit details that need your device location."
+                    !gpsEnabled -> "Turn on location to fill an address from your current position."
                     automaticAddress.isNotBlank() -> "Automatic address · $automaticAddress"
                     !hasFix -> "Finding your position…"
                     else -> "Looking up your address. You can enter it manually if lookup is unavailable."

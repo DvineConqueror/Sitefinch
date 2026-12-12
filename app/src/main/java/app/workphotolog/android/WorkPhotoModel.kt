@@ -87,6 +87,8 @@ class WorkPhotoModel(private val app: Application) : AndroidViewModel(app) {
         private set
     internal var recordingStatus by mutableStateOf<VideoRecordingStatus?>(null)
         private set
+    internal var recordingStamp by mutableStateOf<StampDetails?>(null)
+        private set
     internal var recordingFinishing by mutableStateOf(false)
         private set
     internal val captureLocked: Boolean
@@ -351,6 +353,7 @@ class WorkPhotoModel(private val app: Application) : AndroidViewModel(app) {
                 )
                 recording = camera.start(app, output, details, withAudio, { recordingStatus = it }) { result ->
                     recording = null
+                    recordingStamp = null
                     recordingStatus = null
                     recordingFinishing = false
                     if (disposed) {
@@ -366,6 +369,7 @@ class WorkPhotoModel(private val app: Application) : AndroidViewModel(app) {
                         }
                     }
                 }
+                recordingStamp = details
                 recordingStatus = VideoRecordingStatus(0, false)
             } catch (failure: Exception) {
                 staged?.delete()

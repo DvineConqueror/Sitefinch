@@ -9,8 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,7 +47,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -82,38 +81,43 @@ private val sampleStampLocation = LocationFix(16.045, 120.343, 12.0, 0, "precise
 private fun StampLayerInspector(
     template: StampTemplate,
     group: StampGroup,
-    onChange: (StampTemplate) -> Unit,
+    onTransform: ((StampTemplate) -> StampTemplate) -> Unit,
 ) {
     val style = template.styleFor(group)
-    fun update(value: StampLayerStyle) = onChange(template.withLayerStyle(group, value))
+    fun update(transform: (StampLayerStyle) -> StampLayerStyle) {
+        onTransform { draft -> draft.withLayerStyle(group, transform(draft.styleFor(group))) }
+    }
     FinchRule()
     Row(verticalAlignment = Alignment.CenterVertically) {
         FinchText(group.label, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall)
         FinchTextButton(
             onClick = {
-                val reset = template.withLayerStyle(group, StampLayerStyle())
-                onChange(if (group == StampGroup.MAP) reset.copy(mapZoom = 1f) else reset)
+                onTransform { draft ->
+                    val reset = draft.withLayerStyle(group, StampLayerStyle())
+                    if (group == StampGroup.MAP) reset.copy(mapZoom = 1f) else reset
+                }
             },
             enabled = style != StampLayerStyle() || (group == StampGroup.MAP && template.mapZoom != 1f),
         ) { FinchText("Reset style") }
     }
-    StampPercentSlider("Size", style.scale, 0.5f..2f, "stampLayerSize") { update(style.copy(scale = it)) }
-    StampPercentSlider("Opacity", style.opacity, 0f..1f, "stampLayerOpacity") { update(style.copy(opacity = it)) }
+    StampPercentSlider("Size", style.scale, 0.5f..2f, "stampLayerSize") { scale -> update { it.copy(scale = scale) } }
+    if (group == StampGroup.WHOLE) return
+    StampPercentSlider("Opacity", style.opacity, 0f..1f, "stampLayerOpacity") { opacity -> update { it.copy(opacity = opacity) } }
     when (group) {
         StampGroup.MAP -> StampPercentSlider("Map zoom", template.mapZoom, 0.6f..2f, "stampMapZoom") {
-            onChange(template.copy(mapZoom = it))
+            onTransform { draft -> draft.copy(mapZoom = it) }
         }
         StampGroup.LOGO -> Unit
         else -> {
             StudioHeading("Font")
             ChoiceChips(listOf(null) + StampTypography.entries, style.typography,
                 { it?.label ?: "Template" }, { "stampLayerFont" + (it?.name ?: "DEFAULT") },
-            ) { update(style.copy(typography = it)) }
+            ) { typography -> update { it.copy(typography = typography) } }
             StudioHeading("Text color")
             ChoiceChips(listOf(null) + StampTextColor.entries,
                 StampTextColor.entries.find { it.argb == style.colorArgb },
                 { it?.label ?: "Template" }, { "stampLayerColor" + (it?.name ?: "DEFAULT") },
-            ) { update(style.copy(colorArgb = it?.argb)) }
+            ) { color -> update { it.copy(colorArgb = color?.argb) } }
         }
     }
 }
@@ -124,6 +128,9 @@ internal fun StampStudioEditor(
     onChange: (StampTemplate) -> Unit,
     modifier: Modifier = Modifier,
     preview: StampPreview? = null,
+    expanded: Boolean = false,
+    onExpand: (Boolean) -> Unit = {},
+    onTransform: ((StampTemplate) -> StampTemplate) -> Unit,
 ) {
     var section by rememberSaveable { mutableStateOf(if (template.layerEditing) StudioSection.LAYERS else StudioSection.DETAILS) }
     var movingGroup by rememberSaveable { mutableStateOf(StampGroup.WHOLE) }
@@ -181,16 +188,20 @@ internal fun StampStudioEditor(
     val selectedGroup = movingGroup.takeIf { it in movableGroups } ?: StampGroup.WHOLE
 
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val editingPlacement = section == StudioSection.LAYERS || section == StudioSection.STYLE
-        val pinPreview = editingPlacement && maxHeight >= 430.dp && LocalDensity.current.fontScale < 1.4f
+        val editingPlacement = expanded || section != StudioSection.LOGO
+        val hasPreviewRoom = maxHeight >= 430.dp && LocalDensity.current.fontScale < 1.4f
+        val pinPreview = hasPreviewRoom
         val previewHeight = when {
-            !pinPreview -> 170.dp
-            section == StudioSection.LAYERS -> minOf(240.dp, maxHeight * 0.39f)
-            else -> minOf(170.dp, maxHeight * 0.34f)
+            !hasPreviewRoom -> if (section == StudioSection.DETAILS) 214.dp else 170.dp
+            section == StudioSection.LAYERS || section == StudioSection.DETAILS ->
+                minOf(310.dp, maxHeight * 0.48f)
+            section == StudioSection.STYLE -> minOf(170.dp, maxHeight * 0.34f)
+            else -> 170.dp
         }
         val mainScroll = rememberScrollState()
         val styleScroll = rememberScrollState()
         val appearance: @Composable () -> Unit = {
+            StampPlacementControls(template, selectedGroup, movableGroups, placement, { movingGroup = it }, onChange)
             if (section == StudioSection.LAYERS) {
                 FinchTextButton(onClick = { section = StudioSection.DETAILS }) { FinchText("Choose fields") }
                 StampToggle("Separate text layers", template.layerEditing, "stampSeparateLayers",
@@ -201,11 +212,8 @@ internal fun StampStudioEditor(
                     if (it) movingGroup = StampGroup.MAP
                 }
             }
-            StampPlacementControls(template, selectedGroup, movableGroups, placement, { movingGroup = it }, onChange,
-                useLayerMenu = section == StudioSection.LAYERS,
-            )
-            if (section == StudioSection.LAYERS && selectedGroup !in listOf(StampGroup.WHOLE, StampGroup.DETAILS)) {
-                StampLayerInspector(template, selectedGroup, onChange)
+            if (section == StudioSection.LAYERS) {
+                key(selectedGroup) { StampLayerInspector(template, selectedGroup, onTransform) }
                 when (selectedGroup) {
                     StampGroup.LOGO -> FinchTextButton(onClick = { section = StudioSection.LOGO }) {
                         FinchText("Edit logo and crop")
@@ -236,45 +244,70 @@ internal fun StampStudioEditor(
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            FinchText(
-                when {
-                    preview == null -> "Sample preview"
-                    template.showMap && preview.location == null -> "Capture preview · Sample map"
-                    else -> "Capture preview"
-                },
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FinchText(
+                    when {
+                        preview == null -> "Sample preview"
+                        template.showMap && preview.location == null -> "Capture preview · Sample map"
+                        else -> "Capture preview"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FinchTextButton(onClick = { onExpand(!expanded) }, modifier = Modifier.testTag("stampExpandPreview")) {
+                    FinchText(if (expanded) "Collapse" else "Expand")
+                }
+            }
             StudioPreviewFrame(
                 template,
-                Modifier.fillMaxWidth().height(previewHeight),
+                Modifier.fillMaxWidth().then(
+                    if (expanded && pinPreview) Modifier.weight(1f)
+                    else Modifier.height(if (expanded) 240.dp else previewHeight),
+                ),
                 logo = logo,
                 preview = preview,
                 movingGroup = selectedGroup.takeIf { editingPlacement },
                 placement = placement,
                 onMove = { group, offset -> onChange(currentTemplate.withOffset(group, offset)) },
+                onResize = { group, scale ->
+                    onTransform { draft -> draft.withLayerStyle(group, draft.styleFor(group).copy(scale = scale)) }
+                },
                 showSampleMap = true,
-                onSelectLayer = if (section == StudioSection.LAYERS) {
+                onSelectLayer = if (editingPlacement && (expanded || section != StudioSection.STYLE)) {
                     { group -> movingGroup = group }
                 } else null,
             )
-            ChoiceChips(
-                values = StudioSection.entries,
-                selected = section,
+            if (expanded) {
+                StampPlacementControls(template, selectedGroup, movableGroups, placement, { movingGroup = it }, onChange)
+                StampPercentSlider("Size", template.styleFor(selectedGroup).scale, 0.5f..2f, "stampExpandedSize") { scale ->
+                    onTransform { draft ->
+                        draft.withLayerStyle(selectedGroup, draft.styleFor(selectedGroup).copy(scale = scale))
+                    }
+                }
+                return@Column
+            }
+            FinchTabs(
+                items = StudioSection.entries,
+                active = section,
                 label = StudioSection::label,
-                tag = { "stampEditor" + it.name },
+                modifierFor = { Modifier.testTag("stampEditor" + it.name) },
                 onSelect = { section = it },
             )
-            FinchRule()
             if (section == StudioSection.LAYERS) {
                 FinchText(
-                    "Tap a layer on the preview to select it. Drag it or use the arrows to move it.",
+                    "Tap to select. Drag to move or pinch to resize.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            FinchRule()
             when (section) {
-                StudioSection.DETAILS -> StampDetailsEditor(template, preview, onChange)
+                StudioSection.DETAILS -> Column(
+                    Modifier.then(if (pinPreview) Modifier.weight(1f, fill = false)
+                        .testTag("stampEditorScroll").verticalScroll(mainScroll) else Modifier),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) { StampDetailsEditor(template, preview, onChange) }
                 StudioSection.LAYERS, StudioSection.STYLE -> {
                     if (pinPreview) {
                         Column(
@@ -286,11 +319,17 @@ internal fun StampStudioEditor(
                         appearance()
                     }
                 }
-                StudioSection.LOGO -> StampLogoEditor(
-                    template, logo, importing, logoError,
-                    onPick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    onChange = onChange,
-                )
+                StudioSection.LOGO -> Column(
+                    Modifier.then(if (pinPreview) Modifier.weight(1f, fill = false)
+                        .testTag("stampEditorScroll").verticalScroll(mainScroll) else Modifier),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    StampLogoEditor(
+                        template, logo, importing, logoError,
+                        onPick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        onChange = onChange,
+                    )
+                }
             }
         }
     }
@@ -310,6 +349,7 @@ internal fun StudioPreviewFrame(
     onSelectLayer: ((StampGroup) -> Unit)? = null,
     showSampleMap: Boolean = false,
     sampleImage: Bitmap? = null,
+    onResize: ((StampGroup, Float) -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(if (compact) 10.dp else 14.dp)
     val image = preview?.image ?: sampleImage
@@ -352,50 +392,84 @@ internal fun StudioPreviewFrame(
     val move by rememberUpdatedState(onMove)
     val selectedGroup by rememberUpdatedState(movingGroup)
     val selectLayer by rememberUpdatedState(onSelectLayer)
-    val dragTarget = Modifier
-        .testTag("stampDragCanvas")
-        .pointerInput(geometry) {
-            awaitEachGesture {
-                val first = awaitFirstDown()
-                val target = if (selectLayer != null) {
-                    geometry.hitLayer(first.position) ?: selectedGroup
-                } else selectedGroup
-                if (target == null) return@awaitEachGesture
-                val bounds = geometry.groups[target] ?: return@awaitEachGesture
-                val frame = geometry.frame ?: return@awaitEachGesture
-                if (frame.width() <= 0f || frame.height() <= 0f) return@awaitEachGesture
-                val hitArea = RectF(bounds).apply { inset(-12.dp.toPx(), -12.dp.toPx()) }
-                if (!hitArea.contains(first.position.x, first.position.y)) return@awaitEachGesture
-                selectLayer?.invoke(target)
-
-                val start = geometry.offsets[target] ?: activeTemplate.offsetFor(target)
-                val minX = minOf(0f, frame.left - bounds.left)
-                val maxX = maxOf(0f, frame.right - bounds.right)
-                val minY = minOf(0f, frame.top - bounds.top)
-                val maxY = maxOf(0f, frame.bottom - bounds.bottom)
-                var moved = Offset.Zero
-                fun applyDrag(delta: Offset) {
-                    moved = Offset(
-                        (moved.x + delta.x).coerceIn(minX, maxX),
-                        (moved.y + delta.y).coerceIn(minY, maxY),
-                    )
-                    move(target, StampOffset(
-                        (start.x + moved.x / frame.width()).coerceIn(-1f, 1f),
-                        (start.y + moved.y / frame.height()).coerceIn(-1f, 1f),
-                    ))
-                }
-                val afterSlop = awaitTouchSlopOrCancellation(first.id) { change, overSlop ->
-                    change.consume()
-                    applyDrag(overSlop)
-                }
-                if (afterSlop != null) {
-                    drag(afterSlop.id) { change ->
-                        applyDrag(change.positionChange())
-                        change.consume()
+    val resize by rememberUpdatedState(onResize)
+    var dragGuide by remember { mutableStateOf<Offset?>(null) }
+    val dragTarget = Modifier.testTag("stampDragCanvas").pointerInput(geometry) {
+        awaitEachGesture {
+            val first = awaitFirstDown()
+            val target = selectedGroup ?: return@awaitEachGesture
+            val hit = if (selectLayer != null) geometry.hitLayer(first.position) else null
+            val bounds = geometry.groups[target]?.let(::RectF) ?: RectF()
+            val frame = geometry.frame?.let(::RectF) ?: return@awaitEachGesture
+            if (frame.isEmpty) return@awaitEachGesture
+            val hitArea = RectF(bounds).apply { inset(-12.dp.toPx(), -12.dp.toPx()) }
+            val canMove = !bounds.isEmpty && hitArea.contains(first.position.x, first.position.y) &&
+                (target == StampGroup.WHOLE || hit == null || hit == StampGroup.WHOLE || hit == target)
+            val start = geometry.offsets[target] ?: activeTemplate.offsetFor(target)
+            val minX = minOf(0f, frame.left - bounds.left)
+            val maxX = maxOf(0f, frame.right - bounds.right)
+            val minY = minOf(0f, frame.top - bounds.top)
+            val maxY = maxOf(0f, frame.bottom - bounds.bottom)
+            val neighbors = if (target == StampGroup.WHOLE) listOf(frame) else {
+                geometry.groups.filterKeys { it != target && it != StampGroup.WHOLE }.values.map(::RectF) + frame
+            }
+            var scale = activeTemplate.styleFor(target).scale
+            var dragging = false
+            var wasMultiTouch = false
+            var canResize = false
+            try {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val primary = event.changes.firstOrNull { it.id == first.id } ?: break
+                    if (event.changes.any { it.isConsumed }) break
+                    val pressed = event.changes.filter { it.pressed }
+                    if (pressed.size >= 2) {
+                        if (!wasMultiTouch) {
+                            val center = pressed.fold(Offset.Zero) { sum, change -> sum + change.position } /
+                                pressed.size.toFloat()
+                            canResize = !bounds.isEmpty && hitArea.contains(center.x, center.y)
+                        }
+                        wasMultiTouch = true
+                        if (canResize && resize != null) {
+                            val zoom = event.calculateZoom()
+                            if (zoom.isFinite() && zoom > 0f && zoom != 1f) {
+                                scale = (scale * zoom).coerceIn(0.5f, 2f)
+                                resize?.invoke(target, scale)
+                            }
+                            dragGuide = null
+                            event.changes.forEach { it.consume() }
+                        }
+                    } else if (!primary.pressed) {
+                        if (!dragging && !wasMultiTouch && hit != null &&
+                            (primary.position - first.position).getDistance() < viewConfiguration.touchSlop
+                        ) selectLayer?.invoke(hit)
+                        break
+                    } else if (canMove && !wasMultiTouch) {
+                        val delta = primary.position - first.position
+                        if (dragging || delta.getDistance() > viewConfiguration.touchSlop) {
+                            dragging = true
+                            val x = delta.x.coerceIn(minX, maxX)
+                            val y = delta.y.coerceIn(minY, maxY)
+                            val candidate = RectF(bounds).apply { offset(x, y) }
+                            val tolerance = 5.dp.toPx()
+                            val snapX = nearestAlignment(candidate, neighbors, tolerance, horizontal = true)
+                            val snapY = nearestAlignment(candidate, neighbors, tolerance, horizontal = false)
+                            val alignedX = (x + (snapX?.delta ?: 0f)).coerceIn(minX, maxX)
+                            val alignedY = (y + (snapY?.delta ?: 0f)).coerceIn(minY, maxY)
+                            dragGuide = Offset(
+                                snapX?.line ?: bounds.centerX() + alignedX,
+                                snapY?.line ?: bounds.centerY() + alignedY,
+                            )
+                            move(target, StampOffset(start.x + alignedX / frame.width(), start.y + alignedY / frame.height()))
+                            primary.consume()
+                        }
                     }
                 }
+            } finally {
+                dragGuide = null
             }
         }
+    }
     Box(
         modifier.clip(shape).background(Color(0xff263024)),
         contentAlignment = Alignment.Center,
@@ -465,6 +539,27 @@ internal fun StudioPreviewFrame(
                     for (rect in bounds.values) rect.offset(left, top)
                 }
                 val selectedBounds = movingGroup?.let(bounds::get)
+                dragGuide?.let { guide ->
+                    geometry.frame?.let { imageFrame ->
+                        val rulerInk = Color(0xffe1edac)
+                        val shadow = Color(0xd9263024)
+                        val top = Offset(guide.x, imageFrame.top)
+                        val bottom = Offset(guide.x, imageFrame.bottom)
+                        val left = Offset(imageFrame.left, guide.y)
+                        val right = Offset(imageFrame.right, guide.y)
+                        for ((start, end) in listOf(top to bottom, left to right)) {
+                            drawLine(shadow, start, end, 3.dp.toPx())
+                            drawLine(rulerInk, start, end, 1.dp.toPx())
+                        }
+                        for (mark in 1..9) {
+                            val x = imageFrame.left + imageFrame.width() * mark / 10f
+                            val y = imageFrame.top + imageFrame.height() * mark / 10f
+                            val length = if (mark == 5) 8.dp.toPx() else 4.dp.toPx()
+                            drawLine(rulerInk, Offset(x, imageFrame.top), Offset(x, imageFrame.top + length))
+                            drawLine(rulerInk, Offset(imageFrame.left, y), Offset(imageFrame.left + length, y))
+                        }
+                    }
+                }
                 if (selectedBounds != null && !selectedBounds.isEmpty) {
                     val topLeft = Offset(selectedBounds.left, selectedBounds.top)
                     val outline = Size(selectedBounds.width(), selectedBounds.height())
@@ -475,6 +570,29 @@ internal fun StudioPreviewFrame(
             }
         }
     }
+}
+
+private data class StampAlignment(val line: Float, val delta: Float)
+
+private fun nearestAlignment(
+    selected: RectF, neighbors: Collection<RectF>, tolerance: Float, horizontal: Boolean,
+): StampAlignment? {
+    fun RectF.anchors() = if (horizontal) listOf(left, centerX(), right) else listOf(top, centerY(), bottom)
+    val edges = selected.anchors()
+    var closest: StampAlignment? = null
+    var distance = tolerance
+    for (neighbor in neighbors) {
+        for (anchor in neighbor.anchors()) {
+            for (edge in edges) {
+                val gap = kotlin.math.abs(edge - anchor)
+                if (gap < distance) {
+                    closest = StampAlignment(anchor, anchor - edge)
+                    distance = gap
+                }
+            }
+        }
+    }
+    return closest
 }
 
 internal class StampPreviewGeometry {
@@ -511,37 +629,51 @@ private fun StampDetailsEditor(
     preview: StampPreview?,
     onChange: (StampTemplate) -> Unit,
 ) {
+    var addingFields by rememberSaveable { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        FinchText("Stamp fields", Modifier.weight(1f).semantics { heading() },
+            style = MaterialTheme.typography.titleMedium)
+        FinchTextButton(onClick = { addingFields = !addingFields }, modifier = Modifier.testTag("stampAddField")) {
+            FinchText(if (addingFields) "Done adding" else "Add field")
+        }
+    }
     StudioHeading("Title")
-    StampToggle("Show title", template.showTitle, "stampShowTitle") { onChange(template.copy(showTitle = it)) }
-    StampField("Heading", template.heading, "stampHeading") { onChange(template.copy(heading = it)) }
-    StampToggle("Show project", template.projectVisible, "stampShowProject") { onChange(template.copy(showProject = it)) }
+    if (template.showTitle || addingFields) {
+        StampToggle("Show title", template.showTitle, "stampShowTitle") { onChange(template.copy(showTitle = it)) }
+    }
+    if (template.showTitle) StampField("Heading", template.heading, "stampHeading") { onChange(template.copy(heading = it)) }
+    if (template.projectVisible || addingFields) {
+        StampToggle("Show project", template.projectVisible, "stampShowProject") { onChange(template.copy(showProject = it)) }
+    }
 
-    FinchRule()
-    StudioDisclosure("People and place", "stampPeoplePlace") {
-        StampTextOption("Company", template.showCompany, template.organization, "stampCompany",
+    val hasPeople = (template.showCompany && template.organization.isNotBlank()) ||
+        (template.showEmployeeName && template.worker.isNotBlank()) ||
+        (template.showEmployeeNumber && template.employeeNumber.isNotBlank()) ||
+        (template.showSite && template.site.isNotBlank()) || (template.showTags && template.tags.isNotBlank())
+    if (addingFields || hasPeople) StudioDisclosure("People and place", "stampPeoplePlace") {
+        if (addingFields || template.showCompany && template.organization.isNotBlank()) StampTextOption("Company", template.showCompany, template.organization, "stampCompany",
             onToggle = { onChange(template.copy(showCompany = it)) },
             onEdit = { onChange(template.copy(organization = it)) },
         )
-        StampTextOption("Employee name", template.showEmployeeName, template.worker, "stampOperator",
+        if (addingFields || template.showEmployeeName && template.worker.isNotBlank()) StampTextOption("Employee name", template.showEmployeeName, template.worker, "stampOperator",
             onToggle = { onChange(template.copy(showEmployeeName = it)) },
             onEdit = { onChange(template.copy(worker = it)) },
         )
-        StampTextOption("Employee number", template.showEmployeeNumber, template.employeeNumber, "stampEmployeeNumber",
+        if (addingFields || template.showEmployeeNumber && template.employeeNumber.isNotBlank()) StampTextOption("Employee number", template.showEmployeeNumber, template.employeeNumber, "stampEmployeeNumber",
             onToggle = { onChange(template.copy(showEmployeeNumber = it)) },
             onEdit = { onChange(template.copy(employeeNumber = it)) },
         )
-        StampTextOption("Site", template.showSite, template.site, "stampSite",
+        if (addingFields || template.showSite && template.site.isNotBlank()) StampTextOption("Site", template.showSite, template.site, "stampSite",
             onToggle = { onChange(template.copy(showSite = it)) },
             onEdit = { onChange(template.copy(site = it)) },
         )
-        StampTextOption("Tags", template.showTags, template.tags, "stampTags",
+        if (addingFields || template.showTags && template.tags.isNotBlank()) StampTextOption("Tags", template.showTags, template.tags, "stampTags",
             onToggle = { onChange(template.copy(showTags = it)) },
             onEdit = { onChange(template.copy(tags = it)) },
         )
     }
 
-    FinchRule()
-    StudioDisclosure("Address", "stampAddressOptions") {
+    if (addingFields || template.showAddress) StudioDisclosure("Address", "stampAddressOptions") {
         StampToggle("Show address", template.showAddress, "stampShowAddress") {
             onChange(template.copy(showAddress = it))
         }
@@ -560,17 +692,18 @@ private fun StampDetailsEditor(
         }
     }
 
-    FinchRule()
-    StudioDisclosure("Capture details", "stampCaptureFields") {
-        StampToggle("Device time", template.showTime, "stampShowTime") { onChange(template.copy(showTime = it)) }
-        StampToggle("Job note", template.showNote, "stampShowNote") { onChange(template.copy(showNote = it)) }
-        StampToggle("Recorded coordinates", template.showCoordinates, "stampShowCoordinates") {
+    if (addingFields || template.showTime || template.showNote || template.showCoordinates ||
+        template.showPhotoCode || template.showMap || template.showAltitude || template.showCompass
+    ) StudioDisclosure("Capture details", "stampCaptureFields") {
+        if (addingFields || template.showTime) StampToggle("Device time", template.showTime, "stampShowTime") { onChange(template.copy(showTime = it)) }
+        if (addingFields || template.showNote) StampToggle("Job note", template.showNote, "stampShowNote") { onChange(template.copy(showNote = it)) }
+        if (addingFields || template.showCoordinates) StampToggle("Recorded coordinates", template.showCoordinates, "stampShowCoordinates") {
             onChange(template.copy(showCoordinates = it))
         }
-        StampToggle("Local photo code", template.showPhotoCode, "stampShowPhotoCode") {
+        if (addingFields || template.showPhotoCode) StampToggle("Local photo code", template.showPhotoCode, "stampShowPhotoCode") {
             onChange(template.copy(showPhotoCode = it))
         }
-        StampToggle(
+        if (addingFields || template.showMap) StampToggle(
             "Map", template.showMap, "stampShowMap",
             detail = when {
                 preview?.location != null -> "Uses the recorded position."
@@ -583,7 +716,7 @@ private fun StampDetailsEditor(
                 detail = "OpenStreetMap receives requests for map tiles around your location. A regional map is available offline.",
             ) { onChange(template.copy(onlineMap = it)) }
         }
-        StampToggle(
+        if (addingFields || template.showAltitude) StampToggle(
             "Altitude", template.showAltitude, "stampShowAltitude",
             detail = if (preview?.location?.altitudeMeters != null) {
                 "Uses the recorded altitude."
@@ -591,7 +724,7 @@ private fun StampDetailsEditor(
                 "Shown when the device records altitude."
             },
         ) { onChange(template.copy(showAltitude = it)) }
-        StampToggle(
+        if (addingFields || template.showCompass) StampToggle(
             "Compass", template.showCompass, "stampShowCompass",
             detail = if (preview?.headingDegrees != null) {
                 "Uses the recorded heading."
@@ -601,39 +734,40 @@ private fun StampDetailsEditor(
         ) { onChange(template.copy(showCompass = it)) }
     }
 
-    FinchRule()
-    StudioDisclosure("Extra fields", "stampExtraFields") {
-        StampToggle("Business card", template.showBusinessCard, "stampShowBusinessCard") {
-            onChange(template.copy(showBusinessCard = it))
-        }
-        if (template.showBusinessCard) {
-            StampField("Name", template.businessCardName, "stampBusinessCardName") {
-                onChange(template.copy(businessCardName = it))
+    if (addingFields || template.showBusinessCard || template.showStyledNote || template.showWeather) {
+        StudioDisclosure("Extra fields", "stampExtraFields") {
+            if (addingFields || template.showBusinessCard) StampToggle("Business card", template.showBusinessCard, "stampShowBusinessCard") {
+                onChange(template.copy(showBusinessCard = it))
             }
-            StampField("Role", template.businessCardRole, "stampBusinessCardRole") {
-                onChange(template.copy(businessCardRole = it))
+            if (template.showBusinessCard) {
+                StampField("Name", template.businessCardName, "stampBusinessCardName") {
+                    onChange(template.copy(businessCardName = it))
+                }
+                StampField("Role", template.businessCardRole, "stampBusinessCardRole") {
+                    onChange(template.copy(businessCardRole = it))
+                }
+                StampField("Contact", template.businessCardContact, "stampBusinessCardContact") {
+                    onChange(template.copy(businessCardContact = it))
+                }
             }
-            StampField("Contact", template.businessCardContact, "stampBusinessCardContact") {
-                onChange(template.copy(businessCardContact = it))
+            if (addingFields || template.showStyledNote) StampToggle("Styled note", template.showStyledNote, "stampShowStyledNote") {
+                onChange(template.copy(showStyledNote = it))
             }
-        }
-        StampToggle("Styled note", template.showStyledNote, "stampShowStyledNote") {
-            onChange(template.copy(showStyledNote = it))
-        }
-        if (template.showStyledNote) {
-            StampField("Note text", template.styledNote, "stampStyledNote", maxCharacters = 160) {
-                onChange(template.copy(styledNote = it))
+            if (template.showStyledNote) {
+                StampField("Note text", template.styledNote, "stampStyledNote", maxCharacters = 160) {
+                    onChange(template.copy(styledNote = it))
+                }
+                ChoiceChips(
+                    StampNoteStyle.entries, template.styledNoteStyle, StampNoteStyle::label, { "stampNoteStyle" + it.name },
+                ) { onChange(template.copy(styledNoteStyle = it)) }
             }
-            ChoiceChips(
-                StampNoteStyle.entries, template.styledNoteStyle, StampNoteStyle::label, { "stampNoteStyle" + it.name },
-            ) { onChange(template.copy(styledNoteStyle = it)) }
-        }
-        StampToggle(
-            "Weather", template.showWeather, "stampShowWeather",
-            detail = "Enter conditions to print on this stamp.",
-        ) { onChange(template.copy(showWeather = it)) }
-        if (template.showWeather) {
-            StampField("Conditions", template.weather, "stampWeather") { onChange(template.copy(weather = it)) }
+            if (addingFields || template.showWeather) StampToggle(
+                "Weather", template.showWeather, "stampShowWeather",
+                detail = "Enter conditions to print on this stamp.",
+            ) { onChange(template.copy(showWeather = it)) }
+            if (template.showWeather) {
+                StampField("Conditions", template.weather, "stampWeather") { onChange(template.copy(weather = it)) }
+            }
         }
     }
 }

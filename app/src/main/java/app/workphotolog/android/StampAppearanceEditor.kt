@@ -42,32 +42,9 @@ internal fun StampPlacementControls(
     placement: StampPreviewGeometry,
     onSelect: (StampGroup) -> Unit,
     onChange: (StampTemplate) -> Unit,
-    useLayerMenu: Boolean = false,
 ) {
     StudioHeading("Position on photo")
-    if (useLayerMenu) {
-        var expanded by rememberSaveable { mutableStateOf(false) }
-        Box {
-            FinchOutlineButton(
-                onClick = { expanded = true },
-                modifier = Modifier.fillMaxWidth().testTag("stampLayerPicker"),
-            ) {
-                FinchText("Layer: ${group.label}", Modifier.weight(1f))
-                FinchIcon(R.drawable.lucide_chevron_down, contentDescription = null)
-            }
-            FinchMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                StampGroup.entries.filter { it in available }.forEach { layer ->
-                    FinchMenuItem(
-                        text = { FinchText(layer.label) },
-                        onClick = { onSelect(layer); expanded = false },
-                        modifier = Modifier.testTag("stampDragGroup" + layer.name).semantics {
-                            stateDescription = if (layer == group) "Selected" else "Unselected"
-                        },
-                    )
-                }
-            }
-        }
-    } else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         StampGroup.entries.filter { it in available }.forEach { layer ->
             FinchChip(
                 selected = layer == group,

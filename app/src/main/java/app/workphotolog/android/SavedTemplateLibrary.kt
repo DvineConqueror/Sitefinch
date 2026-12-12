@@ -174,7 +174,7 @@ internal fun SavedTemplateLibrary(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LibraryAction("Customize", onCustomize, Modifier.weight(1f).testTag("editTemplate"),
                         icon = R.drawable.lucide_sliders_horizontal, enabled = draft.preset != null)
-                    LibraryAction("Apply", onApply, Modifier.weight(1f).testTag("applyTemplate"),
+                    LibraryAction("Use for capture", onApply, Modifier.weight(1f).testTag("applyTemplate"),
                         icon = R.drawable.lucide_check, primary = true)
                 }
             }

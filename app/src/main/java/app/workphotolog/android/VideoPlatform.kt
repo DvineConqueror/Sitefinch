@@ -13,6 +13,7 @@ import android.os.Looper
 import android.util.Size
 import androidx.annotation.MainThread
 import androidx.camera.core.CameraEffect
+import androidx.camera.core.MirrorMode
 import androidx.camera.effects.Frame
 import androidx.camera.effects.OverlayEffect
 import androidx.camera.video.FallbackStrategy
@@ -50,7 +51,9 @@ internal class VideoCamera(private val onEffectError: (Throwable) -> Unit) : Clo
         )
         .build()
 
-    val capture: VideoCapture<Recorder> = VideoCapture.withOutput(recorder)
+    val capture: VideoCapture<Recorder> = VideoCapture.Builder(recorder)
+        .setMirrorMode(MirrorMode.MIRROR_MODE_ON_FRONT_ONLY)
+        .build()
 
     val effect = OverlayEffect(
         CameraEffect.VIDEO_CAPTURE,
