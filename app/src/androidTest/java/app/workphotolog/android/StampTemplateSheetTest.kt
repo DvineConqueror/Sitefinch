@@ -30,6 +30,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performTextInput
@@ -49,6 +50,31 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class StampTemplateSheetTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun savedStyleFramingUsesTheCaptureRatioAndReturnsToTheSelection() {
+        val style = starterTemplates.first { it.tag == "templateClock" }.template
+        var previewRequests = 0
+        compose.setContent {
+            MaterialTheme {
+                StampTemplateSheet(
+                    StampTemplate(), onApply = {}, onDismiss = {},
+                    library = sortedMapOf(compareBy<String> { it.lowercase() }, "Framing sample" to style),
+                    captureFrameRatio = 4f / 3f, onPreviewFraming = { previewRequests++ },
+                )
+            }
+        }
+        compose.onNodeWithTag("savedStyles").performClick()
+        compose.onNodeWithTag("currentFraming").assertDoesNotExist()
+        compose.onNode(hasTestTag("savedStamp") and hasText("Framing sample")).performScrollTo().performClick()
+        compose.onNodeWithTag("currentFraming").performClick()
+        val frame = compose.onNodeWithTag("currentFramingPreview").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertEquals(4f / 3f, frame.width / frame.height, 0.02f)
+        compose.runOnIdle { assertEquals(1, previewRequests) }
+        pressBack()
+        compose.onNodeWithText("Selected · Framing sample").assertIsDisplayed()
+        compose.onNodeWithTag("currentFramingPreview").assertDoesNotExist()
+    }
 
     @Test
     fun savedLibraryFiltersAndAppliesTheSelectedTemplate() {
@@ -274,7 +300,9 @@ class StampTemplateSheetTest {
             assertTrue(saved.usesLargeClock)
             assertTrue(!saved.showTitle)
             assertEquals(1.4f, saved.styleFor(StampGroup.WHOLE).scale, 0.01f)
-            compose.onNode(hasTestTag("savedStamp") and hasText(name)).performScrollTo().performClick()
+            val card = hasTestTag("savedStamp") and hasText(name)
+            compose.onNodeWithTag("savedTemplateList").performScrollToNode(card)
+            compose.onNode(card).performClick()
         } finally {
             compose.runOnIdle { model.deleteStamp(name) }
         }

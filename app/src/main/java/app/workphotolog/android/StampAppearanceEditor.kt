@@ -42,9 +42,47 @@ internal fun StampPlacementControls(
     placement: StampPreviewGeometry,
     onSelect: (StampGroup) -> Unit,
     onChange: (StampTemplate) -> Unit,
+    compact: Boolean = false,
+    controlsOnLeft: Boolean = false,
+    onChangeControlSide: () -> Unit = {},
 ) {
-    StudioHeading("Position on photo")
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val offset = template.offsetFor(group)
+    val canReset = offset != template.defaultOffsetFor(group)
+    val reset = { onChange(template.withOffset(group, template.defaultOffsetFor(group))) }
+    if (compact) {
+        var pickerOpen by rememberSaveable { mutableStateOf(false) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                FinchOutlineButton(onClick = { pickerOpen = true }, modifier = Modifier.fillMaxWidth().testTag("stampThumbLayer")) {
+                    FinchText(group.label, modifier = Modifier.weight(1f))
+                    FinchIcon(R.drawable.lucide_chevron_down, contentDescription = "Choose layer")
+                }
+                FinchMenu(expanded = pickerOpen, onDismissRequest = { pickerOpen = false }) {
+                    StampGroup.entries.filter { it in available }.forEach { layer ->
+                        FinchMenuItem(
+                            text = { FinchText(layer.label) },
+                            onClick = { onSelect(layer); pickerOpen = false },
+                            modifier = Modifier.testTag("stampDragGroup" + layer.name),
+                        )
+                    }
+                    if (canReset) {
+                        FinchRule()
+                        FinchMenuItem(
+                            text = { FinchText("Reset position") },
+                            onClick = { reset(); pickerOpen = false },
+                            modifier = Modifier.testTag("stampResetPosition"),
+                        )
+                    }
+                }
+            }
+            val sideLabel = if (controlsOnLeft) "Move controls right" else "Move controls left"
+            FinchIconButton(onClick = onChangeControlSide, modifier = Modifier.testTag("stampControlSide")) {
+                FinchIcon(if (controlsOnLeft) R.drawable.lucide_chevron_right else R.drawable.lucide_chevron_left, sideLabel)
+            }
+        }
+    } else {
+        StudioHeading("Position on photo")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         StampGroup.entries.filter { it in available }.forEach { layer ->
             FinchChip(
                 selected = layer == group,
@@ -53,8 +91,8 @@ internal fun StampPlacementControls(
                 modifier = Modifier.testTag("stampDragGroup" + layer.name),
             )
         }
+        }
     }
-    val offset = template.offsetFor(group)
     fun shift(x: Float, y: Float) {
         placement.nudge(group, x, y)?.let { onChange(template.withOffset(group, it)) }
     }
@@ -71,9 +109,9 @@ internal fun StampPlacementControls(
         FinchIconButton(onClick = { shift(PLACEMENT_STEP, 0f) }, modifier = Modifier.testTag("stampMoveRight")) {
             FinchIcon(R.drawable.lucide_chevron_right, contentDescription = "Move right")
         }
-        FinchTextButton(
-            onClick = { onChange(template.withOffset(group, template.defaultOffsetFor(group))) },
-            enabled = offset != template.defaultOffsetFor(group),
+        if (!compact) FinchTextButton(
+            onClick = reset,
+            enabled = canReset,
             modifier = Modifier.weight(1f).testTag("stampResetPosition"),
         ) { FinchText("Reset position") }
     }

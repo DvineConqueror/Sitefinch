@@ -58,8 +58,8 @@ android {
         applicationId = "app.workphotolog.android"
         minSdk = androidMinimumApi
         targetSdk = 36
-        versionCode = 19
-        versionName = "0.8.3"
+        versionCode = 20
+        versionName = "0.8.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

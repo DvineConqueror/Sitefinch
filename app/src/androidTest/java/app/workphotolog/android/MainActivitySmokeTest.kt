@@ -332,6 +332,11 @@ class MainActivitySmokeTest {
                     primaryColorArgb = 0xffc000a0.toInt(),
                 ))
             }
+            waitForShutter()
+            compose.onNodeWithTag("landscapeCaptureRail").assertIsDisplayed()
+            val photoFrame = compose.onNodeWithTag("captureFrame").fetchSemanticsNode().boundsInRoot
+            assertEquals(4f / 3f, photoFrame.width / photoFrame.height, 0.02f)
+            captureScreenshot("landscape-camera-rail.png")
             compose.onNodeWithTag("videoMode").performClick()
             waitForShutter()
             compose.onNodeWithTag("shutter").performClick()

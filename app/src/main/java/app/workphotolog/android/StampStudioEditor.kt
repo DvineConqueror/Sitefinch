@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -82,6 +85,7 @@ private fun StampLayerInspector(
     template: StampTemplate,
     group: StampGroup,
     onTransform: ((StampTemplate) -> StampTemplate) -> Unit,
+    showSize: Boolean = true,
 ) {
     val style = template.styleFor(group)
     fun update(transform: (StampLayerStyle) -> StampLayerStyle) {
@@ -100,7 +104,7 @@ private fun StampLayerInspector(
             enabled = style != StampLayerStyle() || (group == StampGroup.MAP && template.mapZoom != 1f),
         ) { FinchText("Reset style") }
     }
-    StampPercentSlider("Size", style.scale, 0.5f..2f, "stampLayerSize") { scale -> update { it.copy(scale = scale) } }
+    if (showSize) StampPercentSlider("Size", style.scale, 0.5f..2f, "stampLayerSize") { scale -> update { it.copy(scale = scale) } }
     if (group == StampGroup.WHOLE) return
     StampPercentSlider("Opacity", style.opacity, 0f..1f, "stampLayerOpacity") { opacity -> update { it.copy(opacity = opacity) } }
     when (group) {
@@ -131,6 +135,10 @@ internal fun StampStudioEditor(
     expanded: Boolean = false,
     onExpand: (Boolean) -> Unit = {},
     onTransform: ((StampTemplate) -> StampTemplate) -> Unit,
+    landscape: Boolean = false,
+    controlsOnLeft: Boolean = false,
+    onChangeControlSide: () -> Unit = {},
+    landscapeActions: @Composable () -> Unit = {},
 ) {
     var section by rememberSaveable { mutableStateOf(if (template.layerEditing) StudioSection.LAYERS else StudioSection.DETAILS) }
     var movingGroup by rememberSaveable { mutableStateOf(StampGroup.WHOLE) }
@@ -213,7 +221,7 @@ internal fun StampStudioEditor(
                 }
             }
             if (section == StudioSection.LAYERS) {
-                key(selectedGroup) { StampLayerInspector(template, selectedGroup, onTransform) }
+                key(selectedGroup) { StampLayerInspector(template, selectedGroup, onTransform, showSize = !landscape) }
                 when (selectedGroup) {
                     StampGroup.LOGO -> FinchTextButton(onClick = { section = StudioSection.LOGO }) {
                         FinchText("Edit logo and crop")
@@ -238,6 +246,89 @@ internal fun StampStudioEditor(
                 StampAppearanceEditor(template, logo, { section = StudioSection.LOGO }, onChange)
             }
         }
+        val renderPreview: @Composable (Modifier) -> Unit = { canvasModifier ->
+            StudioPreviewFrame(
+                template,
+                canvasModifier,
+                logo = logo,
+                preview = preview,
+                movingGroup = selectedGroup.takeIf { editingPlacement },
+                placement = placement,
+                onMove = { group, offset -> onChange(currentTemplate.withOffset(group, offset)) },
+                onResize = { group, scale ->
+                    onTransform { draft -> draft.withLayerStyle(group, draft.styleFor(group).copy(scale = scale)) }
+                },
+                showSampleMap = true,
+                onSelectLayer = if (editingPlacement && (expanded || section != StudioSection.STYLE)) {
+                    { group -> movingGroup = group }
+                } else null,
+            )
+        }
+        if (landscape) {
+            val railWidth = minOf(if (expanded) 224.dp else 264.dp, maxWidth * 0.44f)
+            Row(
+                Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                val controls: @Composable () -> Unit = {
+                    Column(
+                        Modifier.width(railWidth).fillMaxHeight().testTag("landscapeStampControls"),
+                    ) {
+                        Column(
+                            Modifier.weight(1f).fillMaxWidth().testTag("stampEditorScroll").verticalScroll(styleScroll),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (!expanded) FinchTabs(
+                                items = StudioSection.entries, active = section,
+                                label = StudioSection::label,
+                                modifierFor = { Modifier.testTag("stampEditor" + it.name) },
+                                onSelect = { section = it },
+                            )
+                            if (editingPlacement) {
+                                StampPlacementControls(template, selectedGroup, movableGroups, placement,
+                                    { movingGroup = it }, onChange, compact = true,
+                                    controlsOnLeft = controlsOnLeft, onChangeControlSide = onChangeControlSide)
+                                StampPercentSlider("Size", template.styleFor(selectedGroup).scale, 0.5f..2f,
+                                    if (expanded) "stampExpandedSize" else "stampThumbSize",
+                                ) { scale ->
+                                    onTransform { draft ->
+                                        draft.withLayerStyle(selectedGroup, draft.styleFor(selectedGroup).copy(scale = scale))
+                                    }
+                                }
+                            }
+                            if (!expanded) when (section) {
+                                StudioSection.DETAILS -> StampDetailsEditor(template, preview, onChange)
+                                StudioSection.LAYERS, StudioSection.STYLE -> appearance()
+                                StudioSection.LOGO -> StampLogoEditor(
+                                    template, logo, importing, logoError,
+                                    onPick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                    onChange = onChange,
+                                )
+                            }
+                        }
+                        FinchRule()
+                        landscapeActions()
+                    }
+                }
+                if (controlsOnLeft) controls()
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    if (!expanded) Row(verticalAlignment = Alignment.CenterVertically) {
+                        FinchText(when {
+                            preview == null -> "Sample preview"
+                            template.showMap && preview.location == null -> "Capture preview · Sample map"
+                            else -> "Capture preview"
+                        },
+                            Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                        FinchTextButton(onClick = { onExpand(true) }, modifier = Modifier.testTag("stampExpandPreview")) {
+                            FinchText("Expand")
+                        }
+                    }
+                    renderPreview(Modifier.fillMaxWidth().weight(1f))
+                }
+                if (!controlsOnLeft) controls()
+            }
+            return@BoxWithConstraints
+        }
         Column(
             Modifier.fillMaxWidth()
                 .then(if (pinPreview) Modifier else Modifier.testTag("stampEditorScroll").verticalScroll(mainScroll))
@@ -259,25 +350,10 @@ internal fun StampStudioEditor(
                     FinchText(if (expanded) "Collapse" else "Expand")
                 }
             }
-            StudioPreviewFrame(
-                template,
-                Modifier.fillMaxWidth().then(
-                    if (expanded && pinPreview) Modifier.weight(1f)
-                    else Modifier.height(if (expanded) 240.dp else previewHeight),
-                ),
-                logo = logo,
-                preview = preview,
-                movingGroup = selectedGroup.takeIf { editingPlacement },
-                placement = placement,
-                onMove = { group, offset -> onChange(currentTemplate.withOffset(group, offset)) },
-                onResize = { group, scale ->
-                    onTransform { draft -> draft.withLayerStyle(group, draft.styleFor(group).copy(scale = scale)) }
-                },
-                showSampleMap = true,
-                onSelectLayer = if (editingPlacement && (expanded || section != StudioSection.STYLE)) {
-                    { group -> movingGroup = group }
-                } else null,
-            )
+            renderPreview(Modifier.fillMaxWidth().then(
+                if (expanded && pinPreview) Modifier.weight(1f)
+                else Modifier.height(if (expanded) 240.dp else previewHeight),
+            ))
             if (expanded) {
                 StampPlacementControls(template, selectedGroup, movableGroups, placement, { movingGroup = it }, onChange)
                 StampPercentSlider("Size", template.styleFor(selectedGroup).scale, 0.5f..2f, "stampExpandedSize") { scale ->
@@ -350,6 +426,7 @@ internal fun StudioPreviewFrame(
     showSampleMap: Boolean = false,
     sampleImage: Bitmap? = null,
     onResize: ((StampGroup, Float) -> Unit)? = null,
+    matchFrame: Boolean = false,
 ) {
     val shape = RoundedCornerShape(if (compact) 10.dp else 14.dp)
     val image = preview?.image ?: sampleImage
@@ -524,15 +601,19 @@ internal fun StudioPreviewFrame(
                         for (rect in bounds.values) rect.offset(0f, offset)
                     }
                 } else {
-                    val scale = minOf(size.width / image.width, size.height / image.height)
-                    val width = image.width * scale
-                    val height = image.height * scale
+                    val widthScale = size.width / image.width
+                    val heightScale = size.height / image.height
+                    val scale = if (matchFrame) maxOf(widthScale, heightScale) else minOf(widthScale, heightScale)
+                    val width = if (matchFrame) size.width else image.width * scale
+                    val height = if (matchFrame) size.height else image.height * scale
                     val left = (size.width - width) / 2
                     val top = (size.height - height) / 2
                     geometry.frame = RectF(left, top, left + width, top + height)
                     drawIntoCanvas { canvas ->
                         canvas.nativeCanvas.withTranslation(left, top) {
-                            drawBitmap(image, null, RectF(0f, 0f, width, height), paint)
+                            val insetX = (width - image.width * scale) / 2
+                            val insetY = (height - image.height * scale) / 2
+                            drawBitmap(image, null, RectF(insetX, insetY, width - insetX, height - insetY), paint)
                             drawStamp(this, width.toInt(), height.toInt(), details, onGroupBounds, onGroupOffset)
                         }
                     }

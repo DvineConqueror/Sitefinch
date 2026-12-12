@@ -1,5 +1,7 @@
 package app.workphotolog.android
 
+import android.content.res.Configuration
+
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.annotation.DrawableRes
@@ -41,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
@@ -72,9 +75,11 @@ internal fun SavedTemplateLibrary(
     onCustomize: () -> Unit,
     onApply: () -> Unit,
     onClose: () -> Unit,
+    onCurrentFraming: (() -> Unit)? = null,
     transfer: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val entries = remember(library, query) {
@@ -100,36 +105,49 @@ internal fun SavedTemplateLibrary(
                 )
                 LibraryIconButton(R.drawable.lucide_x, "Close templates", onClose)
             }
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                for (tab in TemplateTab.entries) {
-                    val selected = tab == TemplateTab.SAVED
-                    UnstyledButton(
-                        onClick = { onTab(tab) },
-                        role = Role.Tab,
-                        modifier = Modifier.heightIn(min = 48.dp).testTag(tab.tag).semantics { this.selected = selected },
-                        contentPadding = PaddingValues(horizontal = 10.dp),
-                    ) {
-                        LibraryText(
-                            tab.label,
-                            color = if (selected) colors.primary else colors.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            ),
-                            modifier = if (selected) Modifier.border(1.dp, colors.primary, RoundedCornerShape(6.dp))
-                                .padding(horizontal = 9.dp, vertical = 4.dp) else Modifier,
-                            maxLines = 1,
-                        )
+            val categories: @Composable (Modifier) -> Unit = { area ->
+                Row(
+                    area.horizontalScroll(rememberScrollState()).selectableGroup()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    for (tab in TemplateTab.entries) {
+                        val selected = tab == TemplateTab.SAVED
+                        UnstyledButton(
+                            onClick = { onTab(tab) },
+                            role = Role.Tab,
+                            modifier = Modifier.heightIn(min = 48.dp).testTag(tab.tag).semantics { this.selected = selected },
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                        ) {
+                            LibraryText(
+                                tab.label,
+                                color = if (selected) colors.primary else colors.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                                modifier = if (selected) Modifier.border(1.dp, colors.primary, RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 9.dp, vertical = 4.dp) else Modifier,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp),
-            ) { transfer() }
+            val fileActions: @Composable (Modifier) -> Unit = { area ->
+                Column(
+                    area.padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                ) { transfer() }
+            }
+            if (landscape) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    categories(Modifier.weight(1f))
+                    fileActions(Modifier.weight(0.9f))
+                }
+            } else {
+                categories(Modifier.fillMaxWidth())
+                fileActions(Modifier.fillMaxWidth())
+            }
             LibraryRule()
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth().selectableGroup().testTag("savedTemplateList"),
@@ -167,11 +185,31 @@ internal fun SavedTemplateLibrary(
             }
             LibraryRule()
             Column(Modifier.padding(horizontal = 20.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                LibraryText(
-                    "Selected · " + (selectedName ?: draft.displayName ?: "Clean photo"),
-                    color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge, maxLines = 1,
-                )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!landscape && onCurrentFraming != null) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        LibraryText(
+                            "Selected · " + (selectedName ?: draft.displayName ?: "Clean photo"),
+                            Modifier.weight(1f), color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                        )
+                        FinchTextButton(onClick = onCurrentFraming, modifier = Modifier.testTag("currentFraming")) {
+                            FinchText("Current framing")
+                        }
+                    }
+                } else if (!landscape) {
+                    LibraryText("Selected · " + (selectedName ?: draft.displayName ?: "Clean photo"),
+                        color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (landscape) {
+                        LibraryText("Selected · " + (selectedName ?: draft.displayName ?: "Clean photo"),
+                            Modifier.weight(1f), color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelLarge, maxLines = 2)
+                    }
+                    if (landscape && onCurrentFraming != null) {
+                        LibraryAction("Current framing", onCurrentFraming, Modifier.weight(1f).testTag("currentFraming"))
+                    }
                     LibraryAction("Customize", onCustomize, Modifier.weight(1f).testTag("editTemplate"),
                         icon = R.drawable.lucide_sliders_horizontal, enabled = draft.preset != null)
                     LibraryAction("Use for capture", onApply, Modifier.weight(1f).testTag("applyTemplate"),
@@ -250,6 +288,8 @@ private fun SavedTemplateCard(
             }
             val logo = rememberStampLogo(style.logoId)
             StudioPreviewFrame(style, Modifier.fillMaxWidth().aspectRatio(1.9f), logo = logo, sampleImage = sample)
+            LibraryText("Sample", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall)
         }
         Box(Modifier.align(Alignment.TopEnd).padding(top = 5.dp, end = 6.dp)) {
             UnstyledDropdownMenu(onExpandRequest = { expanded = true }) {

@@ -1,5 +1,6 @@
 package app.workphotolog.android
 
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -26,6 +28,7 @@ internal fun QuickPhotoSheet(
     onDetails: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     FinchSheet(onDismiss = onDismiss) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
@@ -49,23 +52,41 @@ internal fun QuickPhotoSheet(
                 }
                 FinchIconButton(onClick = onDismiss) { FinchIcon(R.drawable.lucide_x, "Dismiss photo preview") }
             }
-            capture.file?.let { file ->
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    PhotoImage(
-                        file, if (capture.stamped) "Stamped photo preview" else "Clean photo preview",
-                        Modifier.fillMaxWidth().heightIn(min = 190.dp, max = 280.dp).size(height = 250.dp, width = 520.dp),
-                    )
-                }
+            val detailsAction: @Composable (Modifier) -> Unit = { action ->
+                FinchTextButton(onClick = onDetails, modifier = action) { FinchText("Photo details") }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FinchTextButton(onClick = onDetails, modifier = Modifier.weight(1f)) { FinchText("Photo details") }
+            val shareAction: @Composable (Modifier) -> Unit = { action ->
                 FinchButton(
                     onClick = onShare,
                     enabled = capture.file != null,
-                    modifier = Modifier.weight(1.4f).testTag("shareQuickPhoto"),
+                    modifier = action.testTag("shareQuickPhoto"),
                 ) {
                     FinchIcon(R.drawable.lucide_share_2, contentDescription = null, modifier = Modifier.size(20.dp))
                     FinchText("Share", Modifier.padding(start = 8.dp))
+                }
+            }
+            val preview: @Composable (Modifier, Modifier) -> Unit = { container, image ->
+                capture.file?.let { file ->
+                    Box(container, contentAlignment = Alignment.Center) {
+                        PhotoImage(file, if (capture.stamped) "Stamped photo preview" else "Clean photo preview", image)
+                    }
+                }
+            }
+            if (landscape) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    preview(Modifier.weight(1.6f), Modifier.fillMaxWidth().size(height = 148.dp, width = 520.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        shareAction(Modifier.fillMaxWidth())
+                        detailsAction(Modifier.fillMaxWidth())
+                    }
+                }
+            } else {
+                preview(Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().heightIn(min = 190.dp, max = 280.dp).size(height = 250.dp, width = 520.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    detailsAction(Modifier.weight(1f))
+                    shareAction(Modifier.weight(1.4f))
                 }
             }
         }

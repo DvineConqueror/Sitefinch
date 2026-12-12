@@ -1,9 +1,12 @@
 package app.workphotolog.android
 
+import android.content.Context
+import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -35,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -43,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.edit
 
 private val templateSaver = Saver<StampTemplate, String>(
     save = { it.toJson() },
@@ -66,6 +72,8 @@ fun StampTemplateSheet(
     startEditing: Boolean = false,
     libraryModel: WorkPhotoModel? = null,
     onCustomize: () -> Unit = {},
+    captureFrameRatio: Float? = null,
+    onPreviewFraming: () -> Unit = {},
 ) {
     val appliedTemplate = rememberSaveable(saver = templateSaver) { template }
     val appliedKit = remember(appliedTemplate) {
@@ -94,6 +102,23 @@ fun StampTemplateSheet(
     var exportName by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
     var previewExpanded by rememberSaveable { mutableStateOf(false) }
+    var showingFraming by rememberSaveable { mutableStateOf(false) }
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val controlsPreferences = LocalContext.current.getSharedPreferences("camera", Context.MODE_PRIVATE)
+    var controlsOnLeft by rememberSaveable { mutableStateOf(controlsPreferences.getBoolean("stamp_controls_left", false)) }
+    val landscapeActions: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            FinchTextButton(onClick = { saving = true }, modifier = Modifier.weight(0.9f).testTag("saveTemplateStyle")) {
+                FinchText("Save style")
+            }
+            FinchButton(onClick = { onApply(draft) }, modifier = Modifier.weight(1.1f).testTag("applyTemplate")) {
+                FinchText("Use for capture")
+            }
+        }
+    }
+    val framingRatio = captureFrameRatio?.takeIf { it.isFinite() && it > 0f }
+    val hasSavedSelection = activeName?.let(library::containsKey) == true
+    val showFraming = showingFraming && framingRatio != null && hasSavedSelection
     val requestClose = {
         if (draft == appliedTemplate) onDismiss() else confirmDiscard = true
     }
@@ -101,6 +126,7 @@ fun StampTemplateSheet(
     Dialog(
         onDismissRequest = {
             when {
+                showFraming -> showingFraming = false
                 editing && previewExpanded -> previewExpanded = false
                 editing -> editing = false
                 else -> requestClose()
@@ -116,10 +142,38 @@ fun StampTemplateSheet(
         val inLibrary = !editing && tab == TemplateTab.SAVED
         Box(
             Modifier.fillMaxSize()
-                .then(if (inLibrary || editing) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier)
+                .then(if (inLibrary || editing || showFraming) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier)
                 .safeDrawingPadding(),
             contentAlignment = Alignment.BottomCenter,
         ) {
+            if (showFraming) {
+                Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        FinchIconButton(onClick = { showingFraming = false }) {
+                            FinchIcon(R.drawable.lucide_arrow_left, "Back to saved templates")
+                        }
+                        FinchText("Current framing", Modifier.weight(1f).semantics { heading() },
+                            style = MaterialTheme.typography.headlineSmall)
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        StudioPreviewFrame(
+                            draft, Modifier.aspectRatio(checkNotNull(framingRatio)).testTag("currentFramingPreview"),
+                            logo = rememberStampLogo(draft.logoId), preview = preview, matchFrame = true,
+                        )
+                    }
+                    if (preview?.image == null) {
+                        FinchText("Camera image unavailable. Showing stamp placement.",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(vertical = 8.dp))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        FinchButton(onClick = { onApply(draft) }, modifier = Modifier.testTag("applyFramingTemplate")) {
+                            FinchText("Use for capture")
+                        }
+                    }
+                }
+                return@Box
+            }
             if (inLibrary) {
                 SavedTemplateLibrary(
                     library, activeName, draft, query,
@@ -138,6 +192,9 @@ fun StampTemplateSheet(
                     onCustomize = { onCustomize(); editing = true },
                     onApply = { onApply(draft) },
                     onClose = requestClose,
+                    onCurrentFraming = if (framingRatio != null && hasSavedSelection) {
+                        { onPreviewFraming(); showingFraming = true }
+                    } else null,
                 ) {
                     if (libraryModel != null) {
                         TemplateTransferPanel(
@@ -150,7 +207,7 @@ fun StampTemplateSheet(
                 return@Box
             }
             Column(
-                Modifier.widthIn(max = 640.dp).fillMaxWidth()
+                Modifier.widthIn(max = if (editing && landscape) 1080.dp else 640.dp).fillMaxWidth()
                     .then(if (editing) Modifier.fillMaxHeight() else Modifier.clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)))
                     .background(MaterialTheme.colorScheme.surface)
                     .padding(top = 8.dp)
@@ -182,6 +239,13 @@ fun StampTemplateSheet(
                         draft, { draft = it }, Modifier.weight(1f), preview,
                         expanded = previewExpanded, onExpand = { previewExpanded = it },
                         onTransform = { transform -> draft = transform(draft) },
+                        landscape = landscape,
+                        controlsOnLeft = controlsOnLeft,
+                        onChangeControlSide = {
+                            controlsOnLeft = !controlsOnLeft
+                            controlsPreferences.edit { putBoolean("stamp_controls_left", controlsOnLeft) }
+                        },
+                        landscapeActions = landscapeActions,
                     )
                 } else {
                     FinchTabs(
@@ -245,6 +309,7 @@ fun StampTemplateSheet(
                     }
                 }
 
+                if (editing && landscape) return@Column
                 FinchRule(Modifier.padding(top = 8.dp))
                 if (!editing) {
                     FinchText(

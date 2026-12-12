@@ -37,6 +37,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -46,6 +48,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -409,184 +413,185 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
             }
         }
 
-        Box(
-            modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(20.dp))
-                .background(Color(0xff22281d))
-                .cameraPinchZoom(session?.camera, canZoom),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (cameraGranted && !bindFailed) {
-                val ratio = if (mode == CaptureMode.VIDEO) 16f / 9f else photoRatio.landscapeRatio
-                val frame = if (ratio == null) Modifier.fillMaxSize()
-                    else Modifier.aspectRatio(if (landscape) ratio else 1f / ratio)
-                key(photoRatio.takeIf { mode == CaptureMode.PHOTO }) {
-                    CameraPreview(
-                        retry, mode, frontFacing, frame,
-                        onBound = { session = it },
-                        onError = {
-                            session = null
-                            bindFailed = true
-                        },
-                        onRecordingError = {
-                            model.stopVideo()
-                            model.message("Couldn't draw the video stamp.")
-                        },
-                    )
-                }
-                val bound = session
-                if (bound != null) {
-                    if (status != null) {
-                        model.recordingStamp?.let { CaptureStamp(it, frame) }
-                    } else if (project != null && model.stampTemplate.preset != null) {
-                        LiveStamp(
-                            project.name, template.copy(recordedAddress = previewAddress), model.nextCaptureNote,
-                            previewFix, heading, previewMap,
-                            frame,
+        val viewfinder: @Composable (Modifier) -> Unit = { panel ->
+            Box(
+                modifier = panel.clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xff22281d))
+                    .cameraPinchZoom(session?.camera, canZoom),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (cameraGranted && !bindFailed) {
+                    val ratio = if (mode == CaptureMode.VIDEO) 16f / 9f
+                        else photoRatio.landscapeRatio ?: (4f / 3f).takeIf { landscape }
+                    val frame = if (ratio == null) Modifier.fillMaxSize()
+                        else Modifier.aspectRatio(if (landscape) ratio else 1f / ratio)
+                    key(photoRatio.takeIf { mode == CaptureMode.PHOTO }) {
+                        CameraPreview(
+                            retry, mode, frontFacing, frame,
+                            onBound = { session = it },
+                            onError = {
+                                session = null
+                                bindFailed = true
+                            },
+                            onRecordingError = {
+                                model.stopVideo()
+                                model.message("Couldn't draw the video stamp.")
+                            },
                         )
-                        if (canConfigure) {
+                    }
+                    val bound = session
+                    if (bound != null) {
+                        if (status != null) {
+                            model.recordingStamp?.let { CaptureStamp(it, frame) }
+                        } else if (project != null && model.stampTemplate.preset != null) {
+                            LiveStamp(
+                                project.name, template.copy(recordedAddress = previewAddress), model.nextCaptureNote,
+                                previewFix, heading, previewMap,
+                                frame,
+                            )
+                            if (canConfigure) {
+                                PreviewTool(
+                                    R.drawable.lucide_sliders_horizontal, "Edit active stamp", enabled = true,
+                                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+                                    onClick = {
+                                        studioImage = bound.view.stampBackdrop()
+                                        openStampEditor = true
+                                        showTemplates = true
+                                    },
+                                )
+                            }
+                        }
+                        Row(
+                            Modifier.align(Alignment.TopEnd).padding(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (bound.camera.cameraInfo.hasFlashUnit()) {
+                                PreviewTool(
+                                    if (torchOn) R.drawable.lucide_flashlight else R.drawable.lucide_flashlight_off,
+                                    if (torchOn) "Turn light off" else "Turn light on", canConfigure,
+                                ) {
+                                    torchOn = !torchOn
+                                    bound.camera.cameraControl.enableTorch(torchOn)
+                                }
+                            }
+                            if (mode == CaptureMode.VIDEO) {
+                                PreviewTool(
+                                    if (recordAudio) R.drawable.lucide_mic else R.drawable.lucide_mic_off,
+                                    if (recordAudio) "Mute clip recording" else "Record clip with sound", canConfigure,
+                                ) {
+                                    if (activity.hasPermission(Manifest.permission.RECORD_AUDIO)) {
+                                        recordAudio = !recordAudio
+                                    } else if (askedForAudio && !activity.shouldShowRequestPermissionRationale(
+                                            Manifest.permission.RECORD_AUDIO,
+                                        )
+                                    ) {
+                                        activity.openApplicationSettings()
+                                    } else {
+                                        askedForAudio = true
+                                        audioRequest.launch(Manifest.permission.RECORD_AUDIO)
+                                    }
+                                }
+                            }
+                            if (bound.canFlip) {
+                                PreviewTool(R.drawable.lucide_switch_camera, "Switch camera", canConfigure) {
+                                    session = null
+                                    torchOn = false
+                                    frontFacing = !frontFacing
+                                }
+                            }
                             PreviewTool(
-                                R.drawable.lucide_sliders_horizontal, "Edit active stamp", enabled = true,
-                                modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
-                                onClick = {
-                                    studioImage = bound.view.stampBackdrop()
-                                    openStampEditor = true
-                                    showTemplates = true
-                                },
+                                R.drawable.lucide_notebook_pen,
+                                if (model.nextCaptureNote.isBlank()) "Add capture note" else "Edit capture note",
+                                canConfigure,
+                            ) { showNote = true }
+                        }
+                        CameraZoom(
+                            camera = bound.camera,
+                            enabled = canZoom,
+                            modifier = Modifier.align(if (landscape) Alignment.BottomEnd else Alignment.CenterEnd).padding(end = 8.dp, bottom = if (landscape) 8.dp else 0.dp),
+                        )
+                        if (mode == CaptureMode.PHOTO) {
+                            PhotoRatioControl(
+                                photoRatio, canConfigure, Modifier.align(if (landscape) Alignment.BottomStart else Alignment.CenterStart)
+                                    .padding(start = 8.dp, bottom = if (landscape) 8.dp else 0.dp),
+                            ) {
+                                if (photoRatio != it) {
+                                    session = null
+                                    torchOn = false
+                                    photoRatio = it
+                                }
+                            }
+                        }
+                        if (status != null) {
+                            val seconds = status.elapsedSeconds
+                            FinchText(
+                                (if (status.paused) "Paused " else "") +
+                                    String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60),
+                                color = Color.White,
+                                modifier = Modifier.align(Alignment.TopStart).padding(12.dp)
+                                    .background(Color(0xdd762b26), CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
                             )
                         }
                     }
-                    Row(
-                        Modifier.align(Alignment.TopEnd).padding(8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (bound.camera.cameraInfo.hasFlashUnit()) {
-                            PreviewTool(
-                                if (torchOn) R.drawable.lucide_flashlight else R.drawable.lucide_flashlight_off,
-                                if (torchOn) "Turn light off" else "Turn light on", canConfigure,
-                            ) {
-                                torchOn = !torchOn
-                                bound.camera.cameraControl.enableTorch(torchOn)
-                            }
-                        }
-                        if (mode == CaptureMode.VIDEO) {
-                            PreviewTool(
-                                if (recordAudio) R.drawable.lucide_mic else R.drawable.lucide_mic_off,
-                                if (recordAudio) "Mute clip recording" else "Record clip with sound", canConfigure,
-                            ) {
-                                if (activity.hasPermission(Manifest.permission.RECORD_AUDIO)) {
-                                    recordAudio = !recordAudio
-                                } else if (askedForAudio && !activity.shouldShowRequestPermissionRationale(
-                                        Manifest.permission.RECORD_AUDIO,
-                                    )
-                                ) {
-                                    activity.openApplicationSettings()
-                                } else {
-                                    askedForAudio = true
-                                    audioRequest.launch(Manifest.permission.RECORD_AUDIO)
-                                }
-                            }
-                        }
-                        if (bound.canFlip) {
-                            PreviewTool(R.drawable.lucide_switch_camera, "Switch camera", canConfigure) {
-                                session = null
-                                torchOn = false
-                                frontFacing = !frontFacing
-                            }
-                        }
-                        PreviewTool(
-                            R.drawable.lucide_notebook_pen,
-                            if (model.nextCaptureNote.isBlank()) "Add capture note" else "Edit capture note",
-                            canConfigure,
-                        ) { showNote = true }
-                    }
-                    CameraZoom(
-                        camera = bound.camera,
-                        enabled = canZoom,
-                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp),
-                    )
-                    if (mode == CaptureMode.PHOTO) {
-                        PhotoRatioControl(
-                            photoRatio, canConfigure, Modifier.align(Alignment.CenterStart).padding(start = 8.dp),
-                        ) {
-                            if (photoRatio != it) {
-                                session = null
-                                torchOn = false
-                                photoRatio = it
-                            }
-                        }
-                    }
-                    if (status != null) {
-                        val seconds = status.elapsedSeconds
-                        FinchText(
-                            (if (status.paused) "Paused " else "") +
-                                String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60),
-                            color = Color.White,
-                            modifier = Modifier.align(Alignment.TopStart).padding(12.dp)
-                                .background(Color(0xdd762b26), CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
+                    if (bound == null || model.busy || model.recordingFinishing) {
+                        FinchSpinner(
+                            modifier = Modifier.size(34.dp),
+                            color = Color(0xffe1ebcc),
                         )
                     }
-                }
-                if (bound == null || model.busy || model.recordingFinishing) {
-                    FinchSpinner(
-                        modifier = Modifier.size(34.dp),
-                        color = Color(0xffe1ebcc),
-                    )
-                }
-            } else {
-                val cameraIsBlocked = askedForCamera &&
-                    !activity.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.padding(24.dp),
-                ) {
-                    FinchIcon(
-                        R.drawable.lucide_camera,
-                        contentDescription = null,
-                        tint = Color(0xffd5e0c4),
-                        modifier = Modifier.size(40.dp),
-                    )
-                    FinchText(
-                        if (bindFailed) "Camera unavailable" else "Camera access needed",
-                        style = MaterialTheme.typography.titleMedium,
-                        textAlign = TextAlign.Center,
-                        color = Color(0xfff0f3e9),
-                    )
-                    FinchButton(
-                        onClick = {
-                            when {
-                                bindFailed -> {
-                                    bindFailed = false
-                                    retry++
-                                }
-                                cameraIsBlocked -> activity.openApplicationSettings()
-                                else -> {
-                                    askedForCamera = true
-                                    cameraRequest.launch(Manifest.permission.CAMERA)
-                                }
-                            }
-                        },
+                } else {
+                    val cameraIsBlocked = askedForCamera &&
+                        !activity.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(24.dp),
                     ) {
+                        FinchIcon(
+                            R.drawable.lucide_camera,
+                            contentDescription = null,
+                            tint = Color(0xffd5e0c4),
+                            modifier = Modifier.size(40.dp),
+                        )
                         FinchText(
-                            when {
-                                bindFailed -> "Retry camera"
-                                cameraIsBlocked -> "Open camera settings"
-                                else -> "Allow camera"
+                            if (bindFailed) "Camera unavailable" else "Camera access needed",
+                            style = MaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center,
+                            color = Color(0xfff0f3e9),
+                        )
+                        FinchButton(
+                            onClick = {
+                                when {
+                                    bindFailed -> {
+                                        bindFailed = false
+                                        retry++
+                                    }
+                                    cameraIsBlocked -> activity.openApplicationSettings()
+                                    else -> {
+                                        askedForCamera = true
+                                        cameraRequest.launch(Manifest.permission.CAMERA)
+                                    }
+                                }
                             },
-                        )
+                        ) {
+                            FinchText(
+                                when {
+                                    bindFailed -> "Retry camera"
+                                    cameraIsBlocked -> "Open camera settings"
+                                    else -> "Allow camera"
+                                },
+                            )
+                        }
                     }
                 }
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        val albumAction: @Composable (Modifier) -> Unit = { control ->
             FinchTextButton(
                 onClick = { project?.let(model::openAlbum) },
                 enabled = project != null && canConfigure,
-                modifier = Modifier.weight(1f),
+                modifier = control,
                 contentPadding = PaddingValues(horizontal = 4.dp),
             ) {
                 if (recent != null) {
@@ -600,6 +605,8 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                     }
                 }
             }
+        }
+        val shutterAction: @Composable () -> Unit = {
             val ready = cameraGranted && session != null && project != null && !model.busy && !model.recordingFinishing
             val shutterLabel = when {
                 status != null -> "Stop recording"
@@ -620,11 +627,11 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                     }
                 },
                 enabled = ready || (status != null && !model.recordingFinishing),
-                modifier = Modifier.size(74.dp).semantics { contentDescription = shutterLabel }
+                modifier = Modifier.size(if (landscape) 64.dp else 74.dp).semantics { contentDescription = shutterLabel }
                     .testTag("shutter"),
             ) {
                 Box(
-                    modifier = Modifier.size(54.dp).border(
+                    modifier = Modifier.size(if (landscape) 46.dp else 54.dp).border(
                         2.dp, shutterRingColor(ready || status != null), CircleShape,
                     ),
                     contentAlignment = Alignment.Center,
@@ -636,6 +643,8 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                     }
                 }
             }
+        }
+        val templateAction: @Composable (Modifier) -> Unit = { control ->
             FinchTextButton(
                 onClick = {
                     if (status != null) {
@@ -646,7 +655,7 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                     }
                 },
                 enabled = !model.busy && !model.recordingFinishing,
-                modifier = Modifier.weight(1f).testTag("templates"),
+                modifier = control.testTag("templates"),
                 contentPadding = PaddingValues(horizontal = 4.dp),
             ) {
                 val label = when {
@@ -668,28 +677,56 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
                 }
             }
         }
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                CaptureMode.entries.forEach { option ->
-                    FinchChip(
-                        selected = mode == option,
-                        onClick = {
-                            if (mode != option) {
-                                session = null
-                                bindFailed = false
-                                torchOn = false
-                                model.setCaptureMode(option)
-                            }
-                        },
-                        label = { FinchText(if (option == CaptureMode.PHOTO) "Photo" else "Video") },
-                        enabled = canConfigure,
-                        modifier = Modifier.testTag(if (option == CaptureMode.PHOTO) "photoMode" else "videoMode"),
-                    )
+        val modeActions: @Composable () -> Unit = {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CaptureMode.entries.forEach { option ->
+                        FinchChip(
+                            selected = mode == option,
+                            onClick = {
+                                if (mode != option) {
+                                    session = null
+                                    bindFailed = false
+                                    torchOn = false
+                                    model.setCaptureMode(option)
+                                }
+                            },
+                            label = { FinchText(if (option == CaptureMode.PHOTO) "Photo" else "Video") },
+                            enabled = canConfigure,
+                            modifier = Modifier.testTag(if (option == CaptureMode.PHOTO) "photoMode" else "videoMode"),
+                        )
+                    }
                 }
             }
+        }
+        if (landscape) {
+            Row(Modifier.fillMaxWidth().weight(1f).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                viewfinder(Modifier.weight(1f).fillMaxHeight())
+                Column(
+                    Modifier.width(168.dp).fillMaxHeight().testTag("landscapeCaptureRail")
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    shutterAction()
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        albumAction(Modifier.weight(1f))
+                        templateAction(Modifier.weight(1f))
+                    }
+                    modeActions()
+                }
+            }
+        } else {
+            viewfinder(Modifier.fillMaxWidth().weight(1f))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                albumAction(Modifier.weight(1f))
+                shutterAction()
+                templateAction(Modifier.weight(1f))
+            }
+            modeActions()
         }
     }
     if (showTemplates) {
@@ -706,6 +743,10 @@ private fun CameraPage(model: WorkPhotoModel, project: Project?) {
             onSaveTemplate = model::saveStamp,
             onDeleteTemplate = model::deleteStamp,
             onCustomize = { if (studioImage == null) studioImage = session?.view?.stampBackdrop() },
+            onPreviewFraming = { studioImage = session?.view?.stampBackdrop() },
+            captureFrameRatio = session?.view?.let { view ->
+                if (view.height > 0 && view.width > 0) view.width.toFloat() / view.height else null
+            },
             libraryModel = model,
             preview = project?.let {
                 val instant = remember { Instant.now() }
@@ -871,7 +912,7 @@ private fun CameraControl(label: String, detail: String? = null, icon: @Composab
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         icon()
         FinchText(label, modifier = Modifier.padding(top = 4.dp), textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurface)
+            color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
         detail?.let {
             FinchText(
                 it, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center,
