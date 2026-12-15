@@ -2,6 +2,8 @@ package app.workphotolog.android
 
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,14 +12,17 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
@@ -27,6 +32,7 @@ internal fun QuickPhotoSheet(
     onShare: () -> Unit,
     onDetails: () -> Unit,
     onDismiss: () -> Unit,
+    onView: () -> Unit,
 ) {
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     FinchSheet(onDismiss = onDismiss) {
@@ -67,8 +73,17 @@ internal fun QuickPhotoSheet(
             }
             val preview: @Composable (Modifier, Modifier) -> Unit = { container, image ->
                 capture.file?.let { file ->
-                    Box(container, contentAlignment = Alignment.Center) {
+                    Box(
+                        container.testTag("viewQuickPhoto")
+                            .clickable(onClickLabel = "View full screen", role = Role.Button, onClick = onView),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         PhotoImage(file, if (capture.stamped) "Stamped photo preview" else "Clean photo preview", image)
+                        Box(
+                            Modifier.align(Alignment.TopEnd).padding(10.dp).size(32.dp)
+                                .background(Color(0xcc20271d), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) { FinchIcon(R.drawable.lucide_arrow_up_right, null, Modifier.size(17.dp), tint = Color.White) }
                     }
                 }
             }

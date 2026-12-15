@@ -130,7 +130,7 @@ class MainActivity : ComponentActivity() {
             }
             WorkPhotoTheme(dark, model.palette) {
                 WorkPhotoApp(model, frontFacing, onChangeLens = { frontFacing = it },
-                    onFrontOnlyCamera = { frontOnlyCamera = it })
+                    onFrontOnlyCamera = { frontOnlyCamera = it }, preferredDark = preferredDark)
             }
         }
     }
@@ -142,6 +142,7 @@ private fun WorkPhotoApp(
     frontFacing: Boolean,
     onChangeLens: (Boolean) -> Unit,
     onFrontOnlyCamera: (Boolean) -> Unit,
+    preferredDark: Boolean,
 ) {
     val context = LocalContext.current
     val projects by model.projects.collectAsStateWithLifecycle()
@@ -221,8 +222,15 @@ private fun WorkPhotoApp(
         }
     }
 
-    model.quickPhoto?.let { capture ->
-        QuickPhotoSheet(capture, model::shareQuickPhoto, model::openQuickPhotoDetails, model::dismissQuickPhoto)
+    val galleryPhoto = model.galleryPhoto
+    if (galleryPhoto != null) {
+        WorkPhotoTheme(dark = true, model.palette) {
+            PhotoGallery(model, galleryPhoto, model.quickPhoto?.takeIf { it.photo.projectId == galleryPhoto.projectId },
+                editorDark = preferredDark)
+        }
+    } else model.quickPhoto?.let { capture ->
+        QuickPhotoSheet(capture, model::shareQuickPhoto, model::openQuickPhotoDetails, model::dismissQuickPhoto,
+            onView = { model.openGallery(capture.photo) })
     }
     SitefinchSettings(model, showPhotoSettings) { showPhotoSettings = false }
 

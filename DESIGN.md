@@ -10,6 +10,12 @@ The current project and active stamp are visible from the camera. Each project r
 
 A photo shutter press saves the clean original to the project. The selected stamp goes onto a separate Gallery image. The post-capture sheet previews that image and keeps Share and Photo details in reach. Swipe the sheet away to resume capture. Video uses a 16:9 frame in landscape and a 9:16 frame in portrait. During recording, the preview and clip use the same stamp, and the camera keeps the orientation selected when recording started. Sound and coordinates have explicit controls. The workspace shows the local project count and highlights the active project.
 
+## Project gallery
+
+Use large, square thumbnails for browsing an album. Open a still photo on a dark, full-screen canvas with swipe navigation and zoom. The post-capture preview opens the same viewer and labels a stamped copy when that is the image on screen. Keep photo details available for metadata and sharing.
+
+Edit a photo stamp from its gallery view. Compare the starting version with the draft, then save an edited version or restore the capture stamp. Optional album copies point to the same original capture. The viewer labels each copy and offers a separate action to save a version to Android Gallery. Project ZIPs continue to package original captures.
+
 ## Controls and type
 
 Warm paper surfaces support outdoor readability. Primary actions and selections use semantic color roles, with Finch green as the default. Settings lets workers choose Light, Dark, or Device appearance and a color theme. Harbor blue and Red clay change control colors across both modes. Wallpaper follows Android's dynamic palette where available. Shared controls use Compose Unstyled and Lucide. Keep ordinary actions compact with 48 dp touch targets. Use filled actions for the next step, a tint for the current selection, and dividers to separate groups of settings. Keep system file pickers and sharing native.

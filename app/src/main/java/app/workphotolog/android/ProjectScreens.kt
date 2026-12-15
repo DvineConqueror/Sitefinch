@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +20,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -331,24 +335,36 @@ fun AlbumScreen(model: WorkPhotoModel, project: Project) {
                 }
             }
         } else {
-            LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
-                items(photos, key = { it.id }) { photo ->
-                    FinchRule()
-                    FinchListItem(
-                        headlineContent = {
-                            FinchText(
-                                photo.note.ifBlank { if (photo.isVideo) "Work clip" else "Work photo" },
-                                maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        supportingContent = { FinchText(displayTime(photo.takenAtMillis, photo.utcOffsetMinutes)) },
-                        leadingContent = {
-                            MediaThumbnail(model.repository.originalFile(photo), photo.isVideo, Modifier.size(62.dp))
-                        },
-                        trailingContent = { FinchIcon(R.drawable.lucide_chevron_right, null) },
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier.clickable(enabled = !model.busy) { model.showPhoto(photo) },
-                    )
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(148.dp),
+                modifier = Modifier.fillMaxWidth().weight(1f).testTag("albumGallery"),
+                contentPadding = PaddingValues(top = 6.dp, bottom = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                items(photos.withGalleryCopies(model.galleryEdits), key = { it.id }) { entry ->
+                    val photo = entry.photo
+                    val edits = model.galleryEdits[photo.id]
+                    Column(
+                        Modifier.clip(RoundedCornerShape(10.dp)).clickable(
+                            enabled = !model.busy, role = Role.Button,
+                            onClickLabel = if (photo.isVideo) "Open clip" else "View full screen",
+                            onClick = { if (photo.isVideo) model.showPhoto(photo) else model.openGallery(photo, entry.copy?.id) },
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        val thumb = Modifier.fillMaxWidth().aspectRatio(1f)
+                        if (photo.isVideo) MediaThumbnail(model.repository.originalFile(photo), true, thumb)
+                        else PhotoImage(model.repository.originalFile(photo), null, thumb,
+                            stamp = galleryStampDetails(photo, project.name, entry.stamp(edits)), reduceSize = true)
+                        entry.copy?.let {
+                            FinchText(it.label, style = MaterialTheme.typography.labelMedium)
+                        }
+                        FinchText(photo.note.ifBlank { if (photo.isVideo) "Work clip" else "Work photo" },
+                            style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FinchText(displayTime(photo.takenAtMillis, photo.utcOffsetMinutes),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
@@ -646,12 +662,19 @@ internal fun PhotoImage(
     stamp: StampDetails? = null,
     reduceSize: Boolean = false,
     marks: List<PhotoMark> = emptyList(),
+    inspection: Boolean = false,
 ) {
-    val preview by produceState(PhotoPreview(), file, stamp, reduceSize, marks) {
+    val preview by produceState(PhotoPreview(), file, stamp, reduceSize, marks, inspection) {
+        value = PhotoPreview()
         if (stamp != null) delay(140)
         value = withContext(Dispatchers.IO) {
             try {
-                val bitmap = decodeJpeg(file, if (reduceSize) 200 else 1400, mutable = stamp != null || marks.isNotEmpty())
+                val maxEdge = when {
+                    reduceSize -> 320
+                    inspection -> 2400
+                    else -> 1400
+                }
+                val bitmap = decodeJpeg(file, maxEdge, mutable = stamp != null || marks.isNotEmpty())
                 if (stamp != null) drawStamp(bitmap, stamp)
                 if (marks.isNotEmpty()) drawPhotoMarks(android.graphics.Canvas(bitmap), bitmap.width, bitmap.height, marks)
                 PhotoPreview(bitmap.asImageBitmap())
@@ -663,13 +686,15 @@ internal fun PhotoImage(
         }
     }
     Box(
-        modifier.clip(RoundedCornerShape(if (reduceSize) 10.dp else 16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer),
+        modifier.then(if (inspection) Modifier else Modifier.clip(RoundedCornerShape(if (reduceSize) 10.dp else 16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)),
         contentAlignment = Alignment.Center,
     ) {
         val image = preview.image
         if (image != null) {
-            Image(image, description, Modifier.fillMaxSize(), contentScale = if (reduceSize) ContentScale.Crop else ContentScale.Fit)
+            if (inspection) GalleryImage(image, description)
+            else Image(image, description, Modifier.fillMaxSize(),
+                contentScale = if (reduceSize && stamp == null) ContentScale.Crop else ContentScale.Fit)
         } else if (preview.unavailable) {
             if (!reduceSize) FinchText("Photo preview unavailable")
             else FinchIcon(R.drawable.lucide_image, contentDescription = null)

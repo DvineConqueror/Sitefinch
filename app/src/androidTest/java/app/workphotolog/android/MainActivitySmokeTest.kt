@@ -10,6 +10,11 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -20,10 +25,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeLeft
 import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -79,22 +86,53 @@ class MainActivitySmokeTest {
         val photo = runBlocking {
             val project = withTimeout(10_000) { repository.projects.first { rows -> rows.any { it.name == name } } }
                 .first { it.name == name }
-            val fixture = repository.newCaptureFile()
             val bitmap = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888)
             try {
+                val earlier = repository.newCaptureFile()
+                bitmap.eraseColor(Color.rgb(131, 92, 54))
+                earlier.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
+                repository.saveCapture(
+                    CaptureDraft(earlier, project.id, System.currentTimeMillis() - 60_000, 0, "Roof before inspection", null),
+                )
+                val fixture = repository.newCaptureFile()
                 bitmap.eraseColor(Color.rgb(96, 114, 79))
                 fixture.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
+                repository.saveCapture(
+                    CaptureDraft(fixture, project.id, System.currentTimeMillis(), 0, "Inspected roof flashing", null),
+                )
             } finally {
                 bitmap.recycle()
             }
-            repository.saveCapture(
-                CaptureDraft(fixture, project.id, System.currentTimeMillis(), 0, "Inspected roof flashing", null),
-            )
         }
 
         compose.onNodeWithText("Album").performClick()
         waitForText("Inspected roof flashing")
-        compose.onNodeWithText("Inspected roof flashing").performClick()
+        compose.onNodeWithTag("albumGallery").assertIsDisplayed()
+        captureScreenshot("smoke-album-gallery.png")
+        compose.onNodeWithText("Inspected roof flashing").performSemanticsAction(SemanticsActions.OnClick)
+        waitForText("1 of 2")
+        compose.onNodeWithTag("photoGallery").assertIsDisplayed()
+        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("galleryImage")).fetchSemanticsNodes().isNotEmpty() }
+        captureScreenshot("smoke-photo-viewer.png")
+        val fullImage = compose.onNodeWithTag("galleryImage")
+        fullImage.performTouchInput { doubleClick() }
+        fullImage.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "250% zoom"))
+        fullImage.performTouchInput { doubleClick() }
+        fullImage.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "100% zoom"))
+        compose.onNodeWithTag("galleryPager").performTouchInput { swipeLeft() }
+        waitForText("2 of 2")
+        compose.onNodeWithContentDescription("Previous photo").performClick()
+        waitForText("1 of 2")
+        compose.onNodeWithText("Add stamp").performClick()
+        compose.onNodeWithText("Time & place").performScrollTo().performClick()
+        compose.onNodeWithText("Before").performClick()
+        compose.onNodeWithText("After").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("saveGalleryStamp").performClick()
+        compose.onNodeWithText("Keep a copy in this album").performClick()
+        compose.onNodeWithText("Save", ignoreCase = false).performClick()
+        waitForText("Edited stamp")
+        waitForText("1 of 3")
+        compose.onNodeWithText("Photo details").performClick()
         compose.onNodeWithText("Photo details").assertIsDisplayed()
         compose.onNodeWithText(photo.id).assertDoesNotExist()
         val codeToggle = compose.onNodeWithText("Show local photo code")
@@ -132,6 +170,10 @@ class MainActivitySmokeTest {
         compose.waitUntil(10_000) { compose.onAllNodes(preview).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("shareQuickPhoto").assertIsDisplayed()
         captureScreenshot("smoke-quick-photo.png")
+        compose.onNodeWithTag("viewQuickPhoto").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("photoGallery")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("photoGallery").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close photo viewer").performClick()
         compose.onNodeWithText("Photo details").performClick()
         waitForText("Photo details")
 

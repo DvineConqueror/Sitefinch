@@ -475,6 +475,62 @@ class WorkPhotoModel(private val app: Application) : AndroidViewModel(app) {
         quickPhoto = null
     }
 
+    internal var galleryPhoto by mutableStateOf<Photo?>(null)
+        private set
+    internal var galleryCopyId by mutableStateOf<String?>(null)
+        private set
+    private val galleryPreferences = app.getSharedPreferences("gallery_edits", Context.MODE_PRIVATE)
+    internal var galleryEdits by mutableStateOf(galleryPreferences.all.mapNotNull { (id, value) ->
+        val entry = (value as? String)?.let { runCatching { GalleryEdits.decode(it) }.getOrNull() }
+        entry?.let { id to it }
+    }.toMap())
+        private set
+
+    internal fun openGallery(photo: Photo, copyId: String? = null) {
+        if (!busy) {
+            galleryCopyId = copyId
+            galleryPhoto = photo
+        }
+    }
+
+    internal fun closeGallery() {
+        galleryCopyId = null
+        galleryPhoto = null
+    }
+
+    internal suspend fun saveGalleryStamp(photo: Photo, stamp: GalleryStamp, keep: GalleryStamp?) {
+        val copies = galleryEdits[photo.id]?.copies.orEmpty()
+        val updated = GalleryEdits(stamp, copies + listOfNotNull(
+            keep?.let { GalleryCopy(java.util.UUID.randomUUID().toString(), it) },
+        ))
+        withContext(Dispatchers.IO) {
+            check(galleryPreferences.edit().putString(photo.id, updated.encode()).commit())
+        }
+        galleryEdits = galleryEdits + (photo.id to updated)
+    }
+
+    internal fun publishGalleryVersion(photo: Photo, details: StampDetails?) {
+        perform("Couldn't save this version to Android Gallery.") {
+            val source = repository.originalFile(photo)
+            val file = if (details == null) source else withContext(Dispatchers.IO) {
+                createStampedCopy(app, source, details)
+            }
+            try {
+                gallery.publish(photo, file, stamped = details != null, variant = java.util.UUID.randomUUID().toString())
+                message("Version saved to Android Gallery.")
+            } finally {
+                if (file != source) withContext(Dispatchers.IO) { file.delete() }
+            }
+        }
+    }
+
+    internal fun openGalleryDetails(photo: Photo) {
+        closeGallery()
+        dismissQuickPhoto()
+        photoReturnPage = page
+        openPhoto(photo)
+    }
+
     internal fun shareQuickPhoto() {
         val file = quickPhoto?.file ?: return
         dismissQuickPhoto()

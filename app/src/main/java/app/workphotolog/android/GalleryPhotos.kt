@@ -21,11 +21,13 @@ internal class GalleryPhotos(context: Context) {
     suspend fun find(photo: Photo, stamped: Boolean = false): Uri? =
         withContext(Dispatchers.IO) { findByName(fileName(photo, stamped)) }
 
-    suspend fun publish(photo: Photo, file: File, stamped: Boolean = false): Uri = withContext(Dispatchers.IO) {
+    suspend fun publish(photo: Photo, file: File, stamped: Boolean = false, variant: String? = null): Uri = withContext(Dispatchers.IO) {
         require(!photo.isVideo)
         check(file.isFile) { "Photo copy is missing." }
         publishing.withLock {
-            val name = fileName(photo, stamped)
+            val name = fileName(photo, stamped).let { full ->
+                if (variant == null) full else full.removeSuffix(".jpg") + "_$variant.jpg"
+            }
             findByName(name) ?: withContext(NonCancellable) {
                 val entry = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, name)

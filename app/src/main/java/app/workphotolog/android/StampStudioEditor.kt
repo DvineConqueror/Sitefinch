@@ -139,6 +139,8 @@ internal fun StampStudioEditor(
     controlsOnLeft: Boolean = false,
     onChangeControlSide: () -> Unit = {},
     landscapeActions: @Composable () -> Unit = {},
+    sampleMap: Boolean = true,
+    showPlacementHint: Boolean = false,
 ) {
     var section by rememberSaveable { mutableStateOf(if (template.layerEditing) StudioSection.LAYERS else StudioSection.DETAILS) }
     var movingGroup by rememberSaveable { mutableStateOf(StampGroup.WHOLE) }
@@ -258,7 +260,7 @@ internal fun StampStudioEditor(
                 onResize = { group, scale ->
                     onTransform { draft -> draft.withLayerStyle(group, draft.styleFor(group).copy(scale = scale)) }
                 },
-                showSampleMap = true,
+                showSampleMap = sampleMap,
                 onSelectLayer = if (editingPlacement && (expanded || section != StudioSection.STYLE)) {
                     { group -> movingGroup = group }
                 } else null,
@@ -354,6 +356,13 @@ internal fun StampStudioEditor(
                 if (expanded && pinPreview) Modifier.weight(1f)
                 else Modifier.height(if (expanded) 240.dp else previewHeight),
             ))
+            if (showPlacementHint && editingPlacement) {
+                FinchText(
+                    "${selectedGroup.label} · Tap to select, drag to move, pinch to resize",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (expanded) {
                 StampPlacementControls(template, selectedGroup, movableGroups, placement, { movingGroup = it }, onChange)
                 StampPercentSlider("Size", template.styleFor(selectedGroup).scale, 0.5f..2f, "stampExpandedSize") { scale ->
@@ -370,7 +379,7 @@ internal fun StampStudioEditor(
                 modifierFor = { Modifier.testTag("stampEditor" + it.name) },
                 onSelect = { section = it },
             )
-            if (section == StudioSection.LAYERS) {
+            if (section == StudioSection.LAYERS && !showPlacementHint) {
                 FinchText(
                     "Tap to select. Drag to move or pinch to resize.",
                     style = MaterialTheme.typography.bodySmall,
