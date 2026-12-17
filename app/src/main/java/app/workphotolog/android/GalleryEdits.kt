@@ -4,13 +4,14 @@ import androidx.compose.runtime.Composable
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class GalleryStamp(val template: StampTemplate, val includeLocation: Boolean, val note: String? = null) {
-    fun toJson() = JSONObject().put("template", template.toJson()).put("location", includeLocation).put("note", note)
+internal data class GalleryStamp(val template: StampTemplate, val includeLocation: Boolean, val note: String? = null, val editedTime: Long? = null) {
+    fun toJson() = JSONObject().put("template", template.toJson()).put("location", includeLocation).put("note", note).put("editedTime", editedTime)
 
     companion object {
         fun read(json: JSONObject) = GalleryStamp(
             StampTemplate.fromJson(json.getString("template")), json.optBoolean("location"),
             json.optString("note").takeIf { json.has("note") },
+            if (json.isNull("editedTime")) null else json.getLong("editedTime"),
         )
     }
 }
@@ -54,6 +55,6 @@ internal fun galleryStampDetails(photo: Photo, project: String, stamp: GallerySt
     val location = photo.location.takeIf { stamp.includeLocation }
     val logo = rememberStampLogo(template.logoId.takeIf { template.showLogo })
     val map = rememberStampMap(template.showMap, location, template.mapZoom, template.onlineMap)
-    return stampDetails(project, stamp.note ?: photo.note, photo.takenAtMillis, photo.utcOffsetMinutes, location, template,
-        photoCode = photo.id.takeIf { template.showPhotoCode }, logo = logo, headingDegrees = photo.headingDegrees, map = map)
+    return stampDetails(project, stamp.note ?: photo.note, stamp.editedTime ?: photo.takenAtMillis, photo.utcOffsetMinutes, location, template,
+        photoCode = photo.id.takeIf { template.showPhotoCode }, logo = logo, headingDegrees = photo.headingDegrees, map = map, editedTime = stamp.editedTime != null)
 }

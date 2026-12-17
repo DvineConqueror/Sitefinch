@@ -72,6 +72,7 @@ data class StampPreview(
     val photoCode: String? = null,
     val headingDegrees: Float? = null,
     val recordedAddress: Map<AddressPart, String> = emptyMap(),
+    val editedTime: Boolean = false,
 )
 
 private enum class StudioSection(val label: String) {
@@ -141,6 +142,7 @@ internal fun StampStudioEditor(
     landscapeActions: @Composable () -> Unit = {},
     sampleMap: Boolean = true,
     showPlacementHint: Boolean = false,
+    customDetails: @Composable () -> Unit = {},
 ) {
     var section by rememberSaveable { mutableStateOf(if (template.layerEditing) StudioSection.LAYERS else StudioSection.DETAILS) }
     var movingGroup by rememberSaveable { mutableStateOf(StampGroup.WHOLE) }
@@ -299,7 +301,7 @@ internal fun StampStudioEditor(
                                 }
                             }
                             if (!expanded) when (section) {
-                                StudioSection.DETAILS -> StampDetailsEditor(template, preview, onChange)
+                                StudioSection.DETAILS -> StampDetailsEditor(template, preview, onChange, customDetails)
                                 StudioSection.LAYERS, StudioSection.STYLE -> appearance()
                                 StudioSection.LOGO -> StampLogoEditor(
                                     template, logo, importing, logoError,
@@ -392,7 +394,7 @@ internal fun StampStudioEditor(
                     Modifier.then(if (pinPreview) Modifier.weight(1f, fill = false)
                         .testTag("stampEditorScroll").verticalScroll(mainScroll) else Modifier),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) { StampDetailsEditor(template, preview, onChange) }
+                ) { StampDetailsEditor(template, preview, onChange, customDetails) }
                 StudioSection.LAYERS, StudioSection.STYLE -> {
                     if (pinPreview) {
                         Column(
@@ -470,6 +472,7 @@ internal fun StudioPreviewFrame(
             logo = logo,
             headingDegrees = source.headingDegrees,
             map = map,
+            editedTime = source.editedTime,
         )
     }
     val paint = remember { android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG) }
@@ -718,6 +721,7 @@ private fun StampDetailsEditor(
     template: StampTemplate,
     preview: StampPreview?,
     onChange: (StampTemplate) -> Unit,
+    customDetails: @Composable () -> Unit,
 ) {
     var addingFields by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -727,6 +731,7 @@ private fun StampDetailsEditor(
             FinchText(if (addingFields) "Done adding" else "Add field")
         }
     }
+    customDetails()
     StudioHeading("Title")
     if (template.showTitle || addingFields) {
         StampToggle("Show title", template.showTitle, "stampShowTitle") { onChange(template.copy(showTitle = it)) }

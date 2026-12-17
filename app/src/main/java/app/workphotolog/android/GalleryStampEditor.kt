@@ -1,6 +1,17 @@
 package app.workphotolog.android
 
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import android.graphics.Bitmap
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import org.json.JSONObject
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -34,13 +45,32 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun GalleryStampEditor(model: WorkPhotoModel, photo: Photo, project: String, before: GalleryStamp, onClose: () -> Unit) {
     val capture = remember(photo) { photo.captureStamp() }
-    var json by rememberSaveable { mutableStateOf(before.template.toJson()) }
-    var includeLocation by rememberSaveable { mutableStateOf(before.includeLocation) }
-    var note by rememberSaveable { mutableStateOf(before.note) }
+    var draftJson by rememberSaveable(photo.id) { mutableStateOf(before.toJson().toString()) }
+    var history by rememberSaveable(photo.id) { mutableStateOf(arrayListOf<String>()) }
+    var grouping by remember { mutableStateOf(false) }
+    var checkpointed by remember { mutableStateOf(false) }
+    fun update(transform: (GalleryStamp) -> GalleryStamp) {
+        val current = GalleryStamp.read(JSONObject(draftJson))
+        val next = transform(current)
+        if (next == current) {
+            return
+        }
+        if (!grouping || !checkpointed) {
+            history = ArrayList(history).apply { add(draftJson) }
+            checkpointed = grouping
+        }
+        draftJson = next.toJson().toString()
+    }
     var editingNote by rememberSaveable { mutableStateOf(false) }
     var showTools by rememberSaveable { mutableStateOf(false) }
-    val template = remember(json) { StampTemplate.fromJson(json) }
-    val draft = GalleryStamp(template, includeLocation, note)
+    val draft = remember(draftJson) { GalleryStamp.read(JSONObject(draftJson)) }
+    val template = draft.template
+    val includeLocation = draft.includeLocation
+    val note = draft.note
+    val context = LocalContext.current
+    val exportDetails = galleryStampDetails(photo, project, draft)
+    var exporting by remember { mutableStateOf(false) }
+    var exportError by remember { mutableStateOf(false) }
     var comparing by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var picking by rememberSaveable { mutableStateOf(before.template.preset == null) }
@@ -57,12 +87,13 @@ internal fun GalleryStampEditor(model: WorkPhotoModel, photo: Photo, project: St
             try { decodeJpeg(file, 1200) } catch (_: java.io.IOException) { null } catch (_: IllegalArgumentException) { null }
         }
     }
-    val preview = StampPreview(image, project, note ?: photo.note, photo.takenAtMillis, photo.utcOffsetMinutes,
+    val preview = StampPreview(image, project, note ?: photo.note, draft.editedTime ?: photo.takenAtMillis, photo.utcOffsetMinutes,
         location = photo.location.takeIf { includeLocation },
         photoCode = photo.id.takeIf { template.showPhotoCode }, headingDegrees = photo.headingDegrees,
-        recordedAddress = template.recordedAddress.takeIf { includeLocation }.orEmpty())
+        recordedAddress = template.recordedAddress.takeIf { includeLocation }.orEmpty(),
+        editedTime = draft.editedTime != null)
     fun close() {
-        if (saving) return
+        if (saving || exporting) return
         if (draft == before) onClose() else confirmDiscard = true
     }
     Dialog(onDismissRequest = ::close,
@@ -86,32 +117,97 @@ internal fun GalleryStampEditor(model: WorkPhotoModel, photo: Photo, project: St
                     if (template.preset != null) FinchTextButton(onClick = { showTools = false; editingNote = true }) {
                         FinchText("Edit job note")
                     }
+                    if (exportDetails != null) FinchTextButton(enabled = !exporting, onClick = {
+                        exporting = true
+                        exportError = false
+                        scope.launch {
+                            try {
+                                val png = withContext(Dispatchers.IO) {
+                                    val map = exportDetails.map ?: if (template.showMap && includeLocation) {
+                                        renderStampMap(context, photo.location, template.mapZoom, template.onlineMap)
+                                    } else null
+                                    createStampPng(context, file, exportDetails.copy(map = map))
+                                }
+                                context.shareFile(ShareRequest(png, "image/png"))
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                exportError = true
+                            } finally {
+                                exporting = false
+                            }
+                        }
+                    }) { FinchText(if (exporting) "Exporting…" else "Export stamp PNG") }
+                    FinchTextButton(enabled = draft != capture, onClick = {
+                        update { capture }
+                        comparing = false
+                        showTools = false
+                    }) { FinchText("Reset to capture") }
                     if (template.preset != null && photo.location != null) FinchChip(
-                        includeLocation, { includeLocation = !includeLocation }, { FinchText("Recorded location") },
+                        includeLocation, { update { it.copy(includeLocation = !it.includeLocation) } }, { FinchText("Recorded location") },
                     )
                 }
                 FinchRule()
             }
+            if (exportError) FinchText("Couldn't export stamp PNG. Try again.", Modifier.padding(horizontal = 16.dp))
             if (comparing || template.preset == null) {
                 val shown = if (comparing) before else draft
                 PhotoImage(file, if (comparing) "Before preview" else "After preview",
                     Modifier.weight(1f).fillMaxWidth(), stamp = galleryStampDetails(photo, project, shown), inspection = true)
             } else {
-                StampStudioEditor(template, { json = it.toJson() }, Modifier.weight(1f), preview,
+                StampStudioEditor(
+                    template, { next -> update { it.copy(template = next) } },
+                    Modifier.weight(1f).pointerInput(photo.id) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            grouping = true
+                            try {
+                                do {
+                                    val event = awaitPointerEvent(PointerEventPass.Final)
+                                } while (event.changes.any { it.pressed })
+                            } finally {
+                                grouping = false
+                                checkpointed = false
+                            }
+                        }
+                    },
+                    preview,
                     expanded = expanded, onExpand = { expanded = it },
-                    onTransform = { transform -> json = transform(StampTemplate.fromJson(json)).toJson() },
-                    sampleMap = false, showPlacementHint = true)
+                    onTransform = { transform -> update { it.copy(template = transform(it.template)) } },
+                    sampleMap = false, showPlacementHint = true,
+                    customDetails = {
+                        FinchText(if (draft.editedTime == null) "Recorded time" else "Edited time",
+                            style = MaterialTheme.typography.titleSmall)
+                        FinchText(displayTime(preview.time, preview.offset))
+                        FlowRow {
+                            FinchTextButton(onClick = {
+                                val offset = ZoneOffset.ofTotalSeconds(photo.utcOffsetMinutes * 60)
+                                val shown = Instant.ofEpochMilli(preview.time).atOffset(offset)
+                                DatePickerDialog(context, { _, year, month, day ->
+                                    val date = LocalDate.of(year, month + 1, day)
+                                    TimePickerDialog(context, { _, hour, minute ->
+                                        val edited = date.atTime(hour, minute).toInstant(offset).toEpochMilli()
+                                        update { it.copy(editedTime = edited, template = it.template.copy(showTime = true)) }
+                                    }, shown.hour, shown.minute, android.text.format.DateFormat.is24HourFormat(context)).show()
+                                }, shown.year, shown.monthValue - 1, shown.dayOfMonth).show()
+                            }) { FinchText("Edit date and time") }
+                            if (draft.editedTime != null) FinchTextButton(onClick = {
+                                update { it.copy(editedTime = null) }
+                            }) { FinchText("Use recorded time") }
+                        }
+                    },
+                )
             }
             FinchRule()
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 FinchTextButton(onClick = {
-                    json = capture.template.toJson()
-                    includeLocation = capture.includeLocation
-                    note = capture.note
+                    if (history.isNotEmpty()) {
+                        history = ArrayList(history).apply { draftJson = removeAt(lastIndex) }
+                    }
                     comparing = false
-                }, modifier = Modifier.weight(1f), enabled = draft != capture) {
-                    FinchText(if (capture.template.preset == null) "Remove stamp" else "Restore capture stamp")
+                }, modifier = Modifier.weight(1f), enabled = history.isNotEmpty()) {
+                    FinchText("Undo")
                 }
                 FinchButton(onClick = { confirmSave = true }, enabled = draft != before,
                     modifier = Modifier.testTag("saveGalleryStamp")) { FinchText("Save edits") }
@@ -123,7 +219,7 @@ internal fun GalleryStampEditor(model: WorkPhotoModel, photo: Photo, project: St
         FinchDialog(onDismissRequest = { editingNote = false }, title = { FinchText("Edit stamp job note") },
             text = { FinchTextField(value, { value = it.take(500) }, label = "Job note") },
             confirmButton = { FinchButton(onClick = {
-                note = value.trim().dropLastWhile(Char::isHighSurrogate).takeUnless { it == photo.note }
+                update { it.copy(note = value.trim().dropLastWhile(Char::isHighSurrogate).takeUnless { it == photo.note }) }
                 editingNote = false
             }) { FinchText("Apply note") } },
             dismissButton = { FinchTextButton(onClick = { editingNote = false }) { FinchText("Cancel") } })
@@ -136,7 +232,7 @@ internal fun GalleryStampEditor(model: WorkPhotoModel, photo: Photo, project: St
                 (model.stampLibrary.toList() + starterTemplates.map { it.title to it.template })
                     .filter { it.second.preset != null }.forEach { (name, style) ->
                         FinchTextButton(onClick = {
-                            json = style.copy(recordedAddress = capture.template.recordedAddress).toJson()
+                            update { it.copy(template = style.copy(recordedAddress = capture.template.recordedAddress)) }
                             comparing = false
                             picking = false
                         }) { FinchText(name) }

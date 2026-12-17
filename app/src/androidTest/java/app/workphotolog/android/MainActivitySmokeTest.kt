@@ -105,6 +105,25 @@ class MainActivitySmokeTest {
             }
         }
 
+        val originalFile = repository.originalFile(photo)
+        val originalBytes = originalFile.readBytes()
+        val png = createStampPng(context, originalFile,
+            stampDetails(name, photo.note, photo.takenAtMillis, 0, null))
+        try {
+            val image = checkNotNull(android.graphics.BitmapFactory.decodeFile(png.path))
+            try {
+                assertEquals(640, image.width)
+                assertEquals(480, image.height)
+                assertTrue(image.hasAlpha())
+                assertEquals(Color.TRANSPARENT, image.getPixel(image.width / 2, image.height / 2))
+            } finally {
+                image.recycle()
+            }
+            assertArrayEquals(originalBytes, originalFile.readBytes())
+        } finally {
+            png.delete()
+        }
+
         compose.onNodeWithText("Album").performClick()
         waitForText("Inspected roof flashing")
         compose.onNodeWithTag("albumGallery").assertIsDisplayed()
@@ -125,6 +144,23 @@ class MainActivitySmokeTest {
         waitForText("1 of 2")
         compose.onNodeWithText("Add stamp").performClick()
         compose.onNodeWithText("Time & place").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Stamp options").performClick()
+        compose.onNodeWithText("Export stamp PNG").assertIsDisplayed()
+        captureScreenshot("smoke-stamp-export.png")
+        compose.onNodeWithText("Edit job note").performClick()
+        compose.onNodeWithText("Apply note").performClick()
+        compose.onNodeWithTag("stampEditorDETAILS").performClick()
+        val editTime = compose.onNodeWithText("Edit date and time")
+        editTime.performScrollTo().performClick()
+        captureScreenshot("smoke-stamp-date-picker.png")
+        acceptPicker()
+        captureScreenshot("smoke-stamp-time-picker.png")
+        acceptPicker()
+        compose.onNodeWithText("Use recorded time").performScrollTo().assertIsDisplayed()
+        captureScreenshot("smoke-stamp-edited-time.png")
+        compose.onNodeWithText("Undo").performClick()
+        compose.onNodeWithText("Use recorded time").assertDoesNotExist()
+        compose.onNodeWithTag("saveGalleryStamp").assertIsDisplayed()
         compose.onNodeWithText("Before").performClick()
         compose.onNodeWithText("After").assertIsDisplayed().performClick()
         compose.onNodeWithTag("saveGalleryStamp").performClick()
@@ -462,6 +498,15 @@ class MainActivitySmokeTest {
         compose.onNodeWithText("Device").performClick()
         compose.onNodeWithText("Finch green").performClick()
         compose.onNodeWithContentDescription("Close settings").performClick()
+    }
+
+    private fun acceptPicker() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        compose.waitUntil(5_000) {
+            automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("OK")
+                ?.any { it.isClickable && it.performAction(AccessibilityNodeInfo.ACTION_CLICK) } == true
+        }
+        compose.waitForIdle()
     }
 
     private fun createProject(name: String) {

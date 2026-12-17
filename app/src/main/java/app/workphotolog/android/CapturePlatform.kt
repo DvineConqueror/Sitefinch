@@ -149,6 +149,7 @@ data class StampDetails(
     val headingDegrees: Float? = null,
     val map: Bitmap? = null,
     val address: String = template.address,
+    val timeLabel: String = "Device time",
 )
 
 fun stampDetails(
@@ -162,6 +163,7 @@ fun stampDetails(
     logo: Bitmap? = null,
     headingDegrees: Float? = null,
     map: Bitmap? = null,
+    editedTime: Boolean = false,
 ): StampDetails {
     val clock = if (template.showTime && template.usesLargeClock) {
         Instant.ofEpochMilli(time).atOffset(ZoneOffset.ofTotalSeconds(offset * 60))
@@ -170,7 +172,11 @@ fun stampDetails(
     }
     return StampDetails(
         project = project.trim(),
-        time = if (template.showTime) displayTime(time, offset) else "",
+        time = if (template.showTime) {
+            val formatted = displayTime(time, offset)
+            if (editedTime) "Edited time · $formatted" else formatted
+        } else "",
+        timeLabel = if (editedTime) "Edited time" else "Device time",
         note = if (template.showNote) note.trim() else "",
         location = location?.takeIf { template.showCoordinates }?.let(::displayPosition),
         template = template,
@@ -230,6 +236,39 @@ fun createStampedCopy(
     } finally {
         loadedLogo?.recycle()
         bitmap.recycle()
+    }
+}
+
+internal fun createStampPng(context: Context, original: File, details: StampDetails): File {
+    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeFile(original.path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("Couldn't read photo dimensions")
+    val rotation = androidx.exifinterface.media.ExifInterface(original).rotationDegrees
+    val rotated = rotation == 90 || rotation == 270
+    val width = if (rotated) bounds.outHeight else bounds.outWidth
+    val height = if (rotated) bounds.outWidth else bounds.outHeight
+    val stamp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    var loadedLogo: Bitmap? = null
+    try {
+        if (details.logo == null && details.template.showLogo) {
+            loadedLogo = StampLogoStore(context).loadForRender(details.template.logoId)
+        }
+        drawStamp(stamp, details.copy(logo = details.logo ?: loadedLogo))
+        val folder = File(context.cacheDir, "share")
+        if (!folder.isDirectory && !folder.mkdirs()) throw IOException("Couldn't create share directory")
+        val output = File.createTempFile("Sitefinch-stamp-", ".png", folder)
+        try {
+            output.outputStream().buffered().use {
+                if (!stamp.compress(Bitmap.CompressFormat.PNG, 100, it)) throw IOException("Couldn't write stamp PNG")
+            }
+            return output
+        } catch (failure: Exception) {
+            output.delete()
+            throw failure
+        }
+    } finally {
+        loadedLogo?.recycle()
+        stamp.recycle()
     }
 }
 
@@ -354,7 +393,7 @@ fun drawStamp(
         if (clockTime != null) {
             add(line(clockTime, clockFont * 2.45f, textColor, weight = 800, lineWidth = headerWidth,
                 clockDigits = true, group = StampGroup.CLOCK))
-            val caption = joinStampText("Device time", details.clockDate.orEmpty())
+            val caption = joinStampText(details.timeLabel, details.clockDate.orEmpty())
             add(line(caption, font * 0.85f, accent, weight = 600, lines = 2,
                 lineWidth = headerWidth, group = StampGroup.CLOCK))
         } else {
